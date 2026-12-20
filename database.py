@@ -6,6 +6,7 @@ Uses Python's built-in sqlite3 module with row factory enabled.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
 import secrets
 import sqlite3
@@ -213,6 +214,7 @@ def init_db() -> None:
             user_id INTEGER NOT NULL,
             token_hash TEXT NOT NULL UNIQUE,
             requested_by TEXT NOT NULL DEFAULT 'self',
+            attempt_count INTEGER NOT NULL DEFAULT 0,
             expires_at TEXT NOT NULL,
             used_at TEXT DEFAULT NULL,
             created_at TEXT NOT NULL,
@@ -231,6 +233,14 @@ def init_db() -> None:
         conn.execute("ALTER TABLE users ADD COLUMN last_login_at TEXT DEFAULT NULL")
     if "last_seen_at" not in existing_user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN last_seen_at TEXT DEFAULT NULL")
+
+    existing_prt_cols = {
+        row[1] for row in conn.execute("PRAGMA table_info(password_reset_tokens)").fetchall()
+    }
+    if "attempt_count" not in existing_prt_cols:
+        conn.execute(
+            "ALTER TABLE password_reset_tokens ADD COLUMN attempt_count INTEGER NOT NULL DEFAULT 0"
+        )
 
     # Performance indexes (created safely after additive columns exist)
     conn.executescript(
@@ -410,3 +420,99 @@ def consume_password_reset_token(db: sqlite3.Connection, user_id: int) -> None:
         "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
         (utc_now_str(), user_id),
     )
+
+
+def create_password_reset_otp(
+    db: sqlite3.Connection,
+    user_id: int,
+    ttl_minutes: int = 10,
+    requested_by: str = "self_otp",
+) -> str:
+    """
+    Create a single-use, salted 6-digit email verification code (OTP) for password reset.
+    Only the salted SHA-256 digest (`salt$digest`) is stored in SQLite.
+    """
+    now_dt = utc_now()
+    now_utc = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_utc = (now_dt + timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    db.execute(
+        "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+        (now_utc, user_id),
+    )
+
+    otp_code = f"{secrets.randbelow(1_000_000):06d}"
+    salt = secrets.token_hex(8)
+    digest = hashlib.sha256(f"{salt}:{otp_code}".encode("utf-8")).hexdigest()
+    db.execute(
+        """
+        INSERT INTO password_reset_tokens (
+            user_id, token_hash, requested_by, attempt_count, expires_at, created_at
+        )
+        VALUES (?, ?, ?, 0, ?, ?)
+        """,
+        (user_id, f"{salt}${digest}", requested_by[:64], expires_utc, now_utc),
+    )
+    return otp_code
+
+
+def verify_password_reset_otp(
+    db: sqlite3.Connection,
+    user_id: int,
+    otp_code: str,
+    max_attempts: int = 5,
+) -> tuple[bool, str | None]:
+    """
+    Verify the latest unused 6-digit OTP for `user_id` with expiry and brute-force limits.
+    Returns (True, None) when valid, or (False, error_message) otherwise.
+    """
+    row = db.execute(
+        """
+        SELECT id, token_hash, expires_at, attempt_count
+        FROM password_reset_tokens
+        WHERE user_id = ? AND used_at IS NULL
+        ORDER BY id DESC
+        LIMIT 1
+        """,
+        (user_id,),
+    ).fetchone()
+    if row is None or "$" not in row["token_hash"]:
+        return False, "Invalid or expired verification code. Please request a new code."
+
+    expires_dt = parse_utc_str(row["expires_at"])
+    if expires_dt is None or utc_now() > expires_dt:
+        db.execute(
+            "UPDATE password_reset_tokens SET used_at = ? WHERE id = ?",
+            (utc_now_str(), row["id"]),
+        )
+        db.commit()
+        return False, "Verification code has expired. Please request a new code."
+
+    if row["attempt_count"] >= max_attempts:
+        db.execute(
+            "UPDATE password_reset_tokens SET used_at = ? WHERE id = ?",
+            (utc_now_str(), row["id"]),
+        )
+        db.commit()
+        return False, "Too many incorrect attempts. Please request a new verification code."
+
+    salt, expected_digest = row["token_hash"].split("$", 1)
+    actual_digest = hashlib.sha256(f"{salt}:{otp_code.strip()}".encode("utf-8")).hexdigest()
+    if hmac.compare_digest(expected_digest, actual_digest):
+        return True, None
+
+    next_attempts = row["attempt_count"] + 1
+    if next_attempts >= max_attempts:
+        db.execute(
+            "UPDATE password_reset_tokens SET attempt_count = ?, used_at = ? WHERE id = ?",
+            (next_attempts, utc_now_str(), row["id"]),
+        )
+        db.commit()
+        return False, "Too many incorrect attempts. Please request a new verification code."
+
+    db.execute(
+        "UPDATE password_reset_tokens SET attempt_count = ? WHERE id = ?",
+        (next_attempts, row["id"]),
+    )
+    db.commit()
+    return False, "Invalid verification code. Please check your email and try again."

@@ -222,8 +222,8 @@
   }
 
   attachPasswordValidation("registerForm", "regPassword", "confirmPassword");
-  attachPasswordValidation("forgotPasswordForm", "forgotNewPassword", "forgotConfirmPassword");
   attachPasswordValidation("resetPasswordForm", "newResetPassword", "confirmResetPassword");
+  attachPasswordValidation("verifyResetCodeForm", "otpNewPassword", "otpConfirmPassword");
 
   // Copy admin-generated password reset URL
   const copyResetBtn = document.getElementById("copyResetUrlBtn");

@@ -5,13 +5,18 @@ Uses Werkzeug password hashing and Flask signed session cookies.
 
 from __future__ import annotations
 
+import html
+import os
 import re
+import smtplib
 from datetime import date, datetime, timedelta
+from email.message import EmailMessage
 from functools import wraps
 from urllib.parse import urlparse
 
 from flask import (
     Blueprint,
+    current_app,
     flash,
     g,
     redirect,
@@ -24,10 +29,12 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import (
     consume_password_reset_token,
+    create_password_reset_otp,
     get_db,
     log_activity,
     record_login_event,
     touch_user_streak,
+    verify_password_reset_otp,
     verify_password_reset_token,
 )
 
@@ -184,15 +191,153 @@ def login():
     return render_template("login.html", email_val=email_val, next_url=next_url)
 
 
+def _is_smtp_configured() -> bool:
+    """Return True when SMTP email settings are configured in environment variables."""
+    return bool(os.environ.get("SMTP_HOST", "").strip())
+
+
+def _send_otp_email(recipient_email: str, full_name: str, otp_code: str) -> bool:
+    """Send a 6-digit password reset verification code via SMTP. Returns True on success."""
+    host = os.environ.get("SMTP_HOST", "").strip()
+    if not host:
+        return False
+
+    try:
+        port = int(os.environ.get("SMTP_PORT", "587"))
+    except ValueError:
+        port = 587
+
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "")
+    sender = os.environ.get("SMTP_FROM", "").strip() or smtp_user or "noreply@codebasetutor.edu"
+    use_ssl = os.environ.get("SMTP_USE_SSL", "").lower() in ("1", "true", "yes")
+    use_tls = os.environ.get("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes")
+
+    msg = EmailMessage()
+    msg["Subject"] = "Your CodeBase Tutor Password Reset Code"
+    msg["From"] = sender
+    msg["To"] = recipient_email
+    msg.set_content(
+        f"Hello {full_name},\n\n"
+        "We received a request to reset your CodeBase Tutor password.\n"
+        f"Your 6-digit verification code is: {otp_code}\n\n"
+        "Enter this code on the verification page within 10 minutes to set a new password.\n"
+        "If you did not request this, you can safely ignore this email.\n"
+    )
+    safe_name = html.escape(full_name)
+    safe_otp = html.escape(otp_code)
+    msg.add_alternative(
+        f"""
+        <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b1124;color:#f8fafc;border-radius:12px;">
+          <h2 style="margin:0 0 12px;color:#c4b5fd;">CodeBase Tutor Verification Code</h2>
+          <p style="color:#cbd5e1;line-height:1.5;">Hello {safe_name},</p>
+          <p style="color:#cbd5e1;line-height:1.5;">
+            Enter the 6-digit verification code below within <strong>10 minutes</strong> to reset your password:
+          </p>
+          <div style="margin:22px 0;padding:16px;text-align:center;background:#161f42;border:1px solid #7c3aed;border-radius:10px;">
+            <span style="font-family:'JetBrains Mono',Consolas,monospace;font-size:28px;font-weight:800;letter-spacing:6px;color:#38bdf8;">{safe_otp}</span>
+          </div>
+          <p style="color:#94a3b8;font-size:13px;">
+            Do not share this code with anyone. If you did not request a password reset, you can safely ignore this email.
+          </p>
+        </div>
+        """,
+        subtype="html",
+    )
+
+    try:
+        if use_ssl:
+            with smtplib.SMTP_SSL(host, port, timeout=10) as server:
+                if smtp_user and smtp_password:
+                    server.login(smtp_user, smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=10) as server:
+                if use_tls:
+                    server.starttls()
+                if smtp_user and smtp_password:
+                    server.login(smtp_user, smtp_password)
+                server.send_message(msg)
+        return True
+    except Exception:
+        current_app.logger.exception("Failed to send password reset verification code.")
+        return False
+
+
 @auth_bp.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
-    """Allow direct password reset by email, new password, and confirmation."""
+    """Send a 6-digit email verification code (OTP) to reset a student's password."""
     if g.user is not None:
         return redirect(url_for("auth.dashboard"))
 
     email_val = ""
+    smtp_configured = _is_smtp_configured()
+
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
+        email_val = email
+
+        if not EMAIL_REGEX.match(email):
+            flash("Please enter a valid email address.", "danger")
+        elif not smtp_configured:
+            flash(
+                "Email delivery (SMTP) is not configured yet on the server. "
+                "Please add SMTP_HOST, SMTP_USER, and SMTP_PASSWORD or ask an administrator for a reset link.",
+                "warning",
+            )
+        else:
+            db = get_db()
+            user = db.execute(
+                "SELECT id, full_name, email FROM users WHERE email = ?", (email,)
+            ).fetchone()
+            send_failed = False
+            if user is not None:
+                otp_code = create_password_reset_otp(
+                    db, user["id"], ttl_minutes=10, requested_by="self_otp"
+                )
+                if _send_otp_email(user["email"], user["full_name"], otp_code):
+                    log_activity(
+                        db,
+                        user["id"],
+                        "account",
+                        "Requested password reset code",
+                        "Email OTP verification",
+                    )
+                    db.commit()
+                else:
+                    db.rollback()
+                    send_failed = True
+
+            if send_failed:
+                flash(
+                    "Could not send verification email right now. Please check SMTP credentials or try again later.",
+                    "danger",
+                )
+            else:
+                session["reset_pending_email"] = email
+                flash(
+                    "If an account exists for that email, a 6-digit verification code has been sent (valid for 10 minutes).",
+                    "success",
+                )
+                return redirect(url_for("auth.verify_reset_code"))
+
+    return render_template(
+        "forgot_password.html",
+        email_val=email_val,
+        smtp_configured=smtp_configured,
+    )
+
+
+@auth_bp.route("/verify-reset-code", methods=["GET", "POST"])
+def verify_reset_code():
+    """Verify the 6-digit email OTP code and set a new password."""
+    if g.user is not None:
+        return redirect(url_for("auth.dashboard"))
+
+    email_val = session.get("reset_pending_email", "")
+    if request.method == "POST":
+        email = request.form.get("email", "").strip().lower()
+        otp_code = request.form.get("otp_code", "").strip()
         new_pw = request.form.get("new_password", "")
         confirm_pw = request.form.get("confirm_password", "")
         email_val = email
@@ -200,6 +345,8 @@ def forgot_password():
         error = None
         if not EMAIL_REGEX.match(email):
             error = "Please enter a valid email address."
+        elif not re.fullmatch(r"\d{6}", otp_code):
+            error = "Please enter the 6-digit verification code sent to your email."
         else:
             pwd_err = validate_password_strength(new_pw)
             if pwd_err:
@@ -207,35 +354,41 @@ def forgot_password():
             elif new_pw != confirm_pw:
                 error = "Passwords do not match."
 
-        db = get_db()
-        user = None
-        if error is None:
+        if error is not None:
+            flash(error, "danger")
+        else:
+            db = get_db()
             user = db.execute(
                 "SELECT id, full_name, email FROM users WHERE email = ?", (email,)
             ).fetchone()
             if user is None:
-                error = "No account found with that email address."
+                flash("Invalid or expired verification code. Please request a new code.", "danger")
+            else:
+                is_valid, otp_error = verify_password_reset_otp(db, user["id"], otp_code)
+                if not is_valid:
+                    flash(otp_error or "Invalid or expired verification code.", "danger")
+                else:
+                    db.execute(
+                        "UPDATE users SET password_hash = ? WHERE id = ?",
+                        (generate_password_hash(new_pw), user["id"]),
+                    )
+                    consume_password_reset_token(db, user["id"])
+                    log_activity(
+                        db,
+                        user["id"],
+                        "account",
+                        "Reset account password",
+                        "Via email OTP verification",
+                    )
+                    db.commit()
+                    session.pop("reset_pending_email", None)
+                    flash(
+                        "Email verified and password updated! You can now sign in with your new password.",
+                        "success",
+                    )
+                    return redirect(url_for("auth.login", email=user["email"]))
 
-        if error is None and user is not None:
-            db.execute(
-                "UPDATE users SET password_hash = ? WHERE id = ?",
-                (generate_password_hash(new_pw), user["id"]),
-            )
-            consume_password_reset_token(db, user["id"])
-            log_activity(
-                db,
-                user["id"],
-                "account",
-                "Reset account password",
-                "Direct reset",
-            )
-            db.commit()
-            flash("Your password has been updated. Please sign in with your new password.", "success")
-            return redirect(url_for("auth.login", email=user["email"]))
-
-        flash(error, "danger")
-
-    return render_template("forgot_password.html", email_val=email_val)
+    return render_template("verify_reset_code.html", email_val=email_val)
 
 
 @auth_bp.route("/reset-password/<token>", methods=["GET", "POST"])

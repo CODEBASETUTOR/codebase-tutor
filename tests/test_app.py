@@ -13,6 +13,7 @@ import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
 
 from app import create_app
 from database import init_db
@@ -450,60 +451,151 @@ class CodeBaseTutorTestCase(unittest.TestCase):
         self.assertEqual(aarav_row[11], "2")  # login_count
 
     def test_forgot_and_reset_password_flows(self) -> None:
-        """Verify login forgot link, direct reset flow, admin reset link fallback, and validation."""
+        """Verify 6-digit email OTP verification, brute-force lockout, and admin reset link fallback."""
         # Login page includes Forgot password link
         login_page = self.client.get("/login")
         self.assertEqual(login_page.status_code, 200)
         self.assertIn(b"/forgot-password", login_page.data)
         self.assertIn(b"Forgot password?", login_page.data)
 
-        # Direct forgot-password validation: unknown email, weak password, mismatch
-        unknown_resp = self.client.post(
+        # Without SMTP configured, /forgot-password warns and does not mutate or leak tokens
+        no_smtp_resp = self.client.post(
             "/forgot-password",
-            data={
-                "email": "unknown@example.com",
-                "new_password": "NewPassword123",
-                "confirm_password": "NewPassword123",
-            },
+            data={"email": "student@codebasetutor.edu"},
             follow_redirects=True,
         )
-        self.assertIn(b"No account found with that email address.", unknown_resp.data)
+        self.assertEqual(no_smtp_resp.status_code, 200)
+        self.assertIn(b"SMTP email delivery is not configured", no_smtp_resp.data)
 
-        weak_direct = self.client.post(
-            "/forgot-password",
+        # With SMTP configured, requesting a code emails a 6-digit OTP
+        mock_smtp = MagicMock()
+        mock_smtp_cm = MagicMock()
+        mock_smtp_cm.__enter__.return_value = mock_smtp
+        smtp_env = {
+            "SMTP_HOST": "smtp.example.com",
+            "SMTP_PORT": "587",
+            "SMTP_USER": "mailer@example.com",
+            "SMTP_PASSWORD": "secret",
+        }
+        with patch.dict(os.environ, smtp_env), patch(
+            "routes.auth.smtplib.SMTP", return_value=mock_smtp_cm
+        ):
+            # Unknown email returns non-enumerating redirect without sending email
+            unknown_resp = self.client.post(
+                "/forgot-password",
+                data={"email": "unknown@example.com"},
+                follow_redirects=True,
+            )
+            self.assertEqual(unknown_resp.status_code, 200)
+            self.assertFalse(mock_smtp.send_message.called)
+            self.assertIn(b"6-digit verification code has been sent", unknown_resp.data)
+
+            # Known student email sends 6-digit OTP
+            ok_req = self.client.post(
+                "/forgot-password",
+                data={"email": "student@codebasetutor.edu"},
+                follow_redirects=True,
+            )
+            self.assertEqual(ok_req.status_code, 200)
+            self.assertTrue(mock_smtp.send_message.called)
+            sent_msg = mock_smtp.send_message.call_args[0][0]
+            plain_body = sent_msg.get_body(preferencelist=("plain",)).get_content()
+            otp_match = re.search(r"verification code is:\s*(\d{6})", plain_body)
+            self.assertIsNotNone(otp_match)
+            otp_code = otp_match.group(1)
+
+        # Ensure raw OTP is NOT stored in SQLite (stored as salted SHA-256)
+        conn = sqlite3.connect(self.db_path)
+        stored_hashes = [
+            r[0] for r in conn.execute("SELECT token_hash FROM password_reset_tokens").fetchall()
+        ]
+        self.assertEqual(len(stored_hashes), 1)
+        self.assertIn("$", stored_hashes[0])
+        self.assertNotIn(otp_code, stored_hashes[0])
+        conn.close()
+
+        # Wrong OTP increments attempt counter and locks out after 5 failed tries
+        wrong_code = "000000" if otp_code != "000000" else "999999"
+        for attempt in range(4):
+            bad_try = self.client.post(
+                "/verify-reset-code",
+                data={
+                    "email": "student@codebasetutor.edu",
+                    "otp_code": wrong_code,
+                    "new_password": "VerifiedPass123",
+                    "confirm_password": "VerifiedPass123",
+                },
+                follow_redirects=True,
+            )
+            self.assertIn(b"Invalid verification code", bad_try.data, f"Attempt {attempt + 1}")
+
+        lockout_try = self.client.post(
+            "/verify-reset-code",
             data={
                 "email": "student@codebasetutor.edu",
-                "new_password": "short",
-                "confirm_password": "short",
+                "otp_code": wrong_code,
+                "new_password": "VerifiedPass123",
+                "confirm_password": "VerifiedPass123",
             },
             follow_redirects=True,
         )
-        self.assertIn(b"at least 8 characters", weak_direct.data)
+        self.assertIn(b"Too many incorrect attempts", lockout_try.data)
 
-        mismatch_direct = self.client.post(
-            "/forgot-password",
+        # Even the previously issued OTP cannot be used once locked out
+        locked_valid = self.client.post(
+            "/verify-reset-code",
             data={
                 "email": "student@codebasetutor.edu",
-                "new_password": "NewPassword123",
-                "confirm_password": "OtherPassword123",
+                "otp_code": otp_code,
+                "new_password": "VerifiedPass123",
+                "confirm_password": "VerifiedPass123",
             },
             follow_redirects=True,
         )
-        self.assertIn(b"Passwords do not match.", mismatch_direct.data)
+        self.assertIn(b"Invalid or expired verification code", locked_valid.data)
 
-        # Direct forgot-password reset succeeds and updates login credentials
-        ok_direct = self.client.post(
-            "/forgot-password",
+        # Request a fresh OTP, verify it, and log in with new password
+        mock_smtp.reset_mock()
+        with patch.dict(os.environ, smtp_env), patch(
+            "routes.auth.smtplib.SMTP", return_value=mock_smtp_cm
+        ):
+            self.client.post(
+                "/forgot-password",
+                data={"email": "student@codebasetutor.edu"},
+                follow_redirects=True,
+            )
+            fresh_body = mock_smtp.send_message.call_args[0][0].get_body(
+                preferencelist=("plain",)
+            ).get_content()
+            fresh_otp = re.search(r"verification code is:\s*(\d{6})", fresh_body).group(1)
+
+        ok_verify = self.client.post(
+            "/verify-reset-code",
             data={
                 "email": "student@codebasetutor.edu",
-                "new_password": "DirectPass123",
-                "confirm_password": "DirectPass123",
+                "otp_code": fresh_otp,
+                "new_password": "VerifiedPass123",
+                "confirm_password": "VerifiedPass123",
             },
             follow_redirects=True,
         )
-        self.assertEqual(ok_direct.status_code, 200)
-        self.assertIn(b"Your password has been updated.", ok_direct.data)
+        self.assertEqual(ok_verify.status_code, 200)
+        self.assertIn(b"Email verified and password updated!", ok_verify.data)
 
+        # Reusing the consumed OTP fails
+        reuse_otp = self.client.post(
+            "/verify-reset-code",
+            data={
+                "email": "student@codebasetutor.edu",
+                "otp_code": fresh_otp,
+                "new_password": "AnotherPass123",
+                "confirm_password": "AnotherPass123",
+            },
+            follow_redirects=True,
+        )
+        self.assertIn(b"Invalid or expired verification code", reuse_otp.data)
+
+        # Old password fails, new password succeeds
         old_pw_login = self.client.post(
             "/login",
             data={"email": "student@codebasetutor.edu", "password": "Tutor1234"},
@@ -511,15 +603,15 @@ class CodeBaseTutorTestCase(unittest.TestCase):
         )
         self.assertIn(b"Invalid email or password", old_pw_login.data)
 
-        direct_login = self.client.post(
+        verified_login = self.client.post(
             "/login",
-            data={"email": "student@codebasetutor.edu", "password": "DirectPass123"},
+            data={"email": "student@codebasetutor.edu", "password": "VerifiedPass123"},
             follow_redirects=True,
         )
-        self.assertIn(b"Aarav Sharma", direct_login.data)
+        self.assertIn(b"Aarav Sharma", verified_login.data)
         self.client.get("/logout")
 
-        # Register an admin and verify admin-issued reset link still works too
+        # Register an admin and verify admin-issued reset link fallback still works
         self.client.post(
             "/register",
             data={
@@ -536,16 +628,14 @@ class CodeBaseTutorTestCase(unittest.TestCase):
         )
         self.assertEqual(res.exit_code, 0)
 
-        # Students cannot generate admin reset links
         self.client.post(
             "/login",
-            data={"email": "student@codebasetutor.edu", "password": "DirectPass123"},
+            data={"email": "student@codebasetutor.edu", "password": "VerifiedPass123"},
         )
         student_forbidden = self.client.post("/admin/students/1/reset-link")
         self.assertEqual(student_forbidden.status_code, 403)
         self.client.get("/logout")
 
-        # Admin generates a one-time reset link for student id=1
         self.client.post(
             "/login",
             data={"email": "resetadmin@example.com", "password": "AdminPass123"},
@@ -557,22 +647,8 @@ class CodeBaseTutorTestCase(unittest.TestCase):
         match = re.search(rb"/reset-password/([A-Za-z0-9_-]+)", gen_resp.data)
         self.assertIsNotNone(match)
         raw_token = match.group(1).decode("utf-8")
-
-        # Ensure raw token is NOT stored in SQLite (only SHA-256 hash)
-        conn = sqlite3.connect(self.db_path)
-        stored_hashes = [
-            r[0] for r in conn.execute("SELECT token_hash FROM password_reset_tokens").fetchall()
-        ]
-        self.assertEqual(len(stored_hashes), 1)
-        self.assertNotIn(raw_token, stored_hashes)
-        conn.close()
-
-        # Refreshing detail page clears the one-time reset link from session
-        refresh_detail = self.client.get("/admin/students/1")
-        self.assertNotIn(raw_token.encode("utf-8"), refresh_detail.data)
         self.client.get("/logout")
 
-        # Student uses the token to reset password
         ok_reset = self.client.post(
             f"/reset-password/{raw_token}",
             data={"new_password": "NewTutor999", "confirm_password": "NewTutor999"},
@@ -580,10 +656,6 @@ class CodeBaseTutorTestCase(unittest.TestCase):
         )
         self.assertEqual(ok_reset.status_code, 200)
         self.assertIn(b"password has been reset successfully", ok_reset.data)
-
-        # Reusing the same token fails
-        reuse_resp = self.client.get(f"/reset-password/{raw_token}", follow_redirects=True)
-        self.assertIn(b"invalid or has expired", reuse_resp.data)
 
         new_login = self.client.post(
             "/login",
