@@ -5,18 +5,13 @@ Uses Werkzeug password hashing and Flask signed session cookies.
 
 from __future__ import annotations
 
-import html
-import os
 import re
-import smtplib
 from datetime import date, datetime, timedelta
-from email.message import EmailMessage
 from functools import wraps
 from urllib.parse import urlparse
 
 from flask import (
     Blueprint,
-    current_app,
     flash,
     g,
     redirect,
@@ -29,7 +24,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from database import (
     consume_password_reset_token,
-    create_password_reset_token,
     get_db,
     log_activity,
     record_login_event,
@@ -157,7 +151,7 @@ def login():
     if g.user is not None:
         return redirect(url_for("auth.dashboard"))
 
-    email_val = ""
+    email_val = request.args.get("email", "").strip().lower()
     next_url = request.args.get("next") or request.form.get("next") or ""
 
     if request.method == "POST":
@@ -190,146 +184,58 @@ def login():
     return render_template("login.html", email_val=email_val, next_url=next_url)
 
 
-def _is_smtp_configured() -> bool:
-    """Return True when SMTP email settings are configured in environment variables."""
-    return bool(os.environ.get("SMTP_HOST", "").strip())
-
-
-def _send_reset_email(recipient_email: str, full_name: str, reset_url: str) -> bool:
-    """Send a password reset email via configured SMTP settings. Returns True on success."""
-    host = os.environ.get("SMTP_HOST", "").strip()
-    if not host:
-        return False
-
-    try:
-        port = int(os.environ.get("SMTP_PORT", "587"))
-    except ValueError:
-        port = 587
-
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_password = os.environ.get("SMTP_PASSWORD", "")
-    sender = os.environ.get("SMTP_FROM", "").strip() or smtp_user or "noreply@codebasetutor.edu"
-    use_ssl = os.environ.get("SMTP_USE_SSL", "").lower() in ("1", "true", "yes")
-    use_tls = os.environ.get("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes")
-
-    msg = EmailMessage()
-    msg["Subject"] = "Reset Your CodeBase Tutor Password"
-    msg["From"] = sender
-    msg["To"] = recipient_email
-    msg.set_content(
-        f"Hello {full_name},\n\n"
-        "We received a request to reset your CodeBase Tutor password.\n"
-        f"Open the single-use link below within 20 minutes to choose a new password:\n\n"
-        f"{reset_url}\n\n"
-        "If you did not request this, you can safely ignore this email.\n"
-    )
-    safe_name = html.escape(full_name)
-    safe_url = html.escape(reset_url, quote=True)
-    msg.add_alternative(
-        f"""
-        <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b1124;color:#f8fafc;border-radius:12px;">
-          <h2 style="margin:0 0 12px;color:#c4b5fd;">CodeBase Tutor Password Reset</h2>
-          <p style="color:#cbd5e1;line-height:1.5;">Hello {safe_name},</p>
-          <p style="color:#cbd5e1;line-height:1.5;">
-            Click the button below within <strong>20 minutes</strong> to reset your password. This link can only be used once.
-          </p>
-          <p style="margin:24px 0;">
-            <a href="{safe_url}" style="display:inline-block;padding:12px 20px;background:#7c3aed;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:600;">
-              Reset Password
-            </a>
-          </p>
-          <p style="color:#94a3b8;font-size:13px;">
-            If you did not request a password reset, you can safely ignore this message.
-          </p>
-        </div>
-        """,
-        subtype="html",
-    )
-
-    try:
-        if use_ssl:
-            with smtplib.SMTP_SSL(host, port, timeout=10) as server:
-                if smtp_user and smtp_password:
-                    server.login(smtp_user, smtp_password)
-                server.send_message(msg)
-        else:
-            with smtplib.SMTP(host, port, timeout=10) as server:
-                if use_tls:
-                    server.starttls()
-                if smtp_user and smtp_password:
-                    server.login(smtp_user, smtp_password)
-                server.send_message(msg)
-        return True
-    except Exception:
-        current_app.logger.exception("Failed to send password reset email.")
-        return False
-
-
 @auth_bp.route("/forgot-password", methods=["GET", "POST"])
 def forgot_password():
-    """Handle password reset requests via SMTP email (with admin-issued link fallback)."""
+    """Allow direct password reset by email, new password, and confirmation."""
     if g.user is not None:
         return redirect(url_for("auth.dashboard"))
 
     email_val = ""
-    submitted = False
-    smtp_configured = _is_smtp_configured()
-
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
+        new_pw = request.form.get("new_password", "")
+        confirm_pw = request.form.get("confirm_password", "")
         email_val = email
+
+        error = None
         if not EMAIL_REGEX.match(email):
-            flash("Please enter a valid email address.", "danger")
+            error = "Please enter a valid email address."
         else:
-            db = get_db()
+            pwd_err = validate_password_strength(new_pw)
+            if pwd_err:
+                error = pwd_err
+            elif new_pw != confirm_pw:
+                error = "Passwords do not match."
+
+        db = get_db()
+        user = None
+        if error is None:
             user = db.execute(
                 "SELECT id, full_name, email FROM users WHERE email = ?", (email,)
             ).fetchone()
-            if user is not None:
-                if smtp_configured:
-                    raw_token = create_password_reset_token(
-                        db, user["id"], ttl_minutes=20, requested_by="self_smtp"
-                    )
-                    reset_url = url_for("auth.reset_password", token=raw_token, _external=True)
-                    if _send_reset_email(user["email"], user["full_name"], reset_url):
-                        log_activity(
-                            db,
-                            user["id"],
-                            "account",
-                            "Requested password reset email",
-                            "SMTP delivery",
-                        )
-                        db.commit()
-                    else:
-                        db.rollback()
-                else:
-                    log_activity(
-                        db,
-                        user["id"],
-                        "account",
-                        "Requested password reset",
-                        "Awaiting admin reset link",
-                    )
-                    db.commit()
+            if user is None:
+                error = "No account found with that email address."
 
-            submitted = True
-            if smtp_configured:
-                flash(
-                    "If an account exists for that email, a password reset link has been sent (valid for 20 minutes).",
-                    "success",
-                )
-            else:
-                flash(
-                    "Reset request recorded. Email delivery is not configured on this server—please ask an administrator to generate your one-time reset link.",
-                    "info",
-                )
+        if error is None and user is not None:
+            db.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (generate_password_hash(new_pw), user["id"]),
+            )
+            consume_password_reset_token(db, user["id"])
+            log_activity(
+                db,
+                user["id"],
+                "account",
+                "Reset account password",
+                "Direct reset",
+            )
+            db.commit()
+            flash("Your password has been updated. Please sign in with your new password.", "success")
+            return redirect(url_for("auth.login", email=user["email"]))
 
-    return render_template(
-        "forgot_password.html",
-        email_val=email_val,
-        submitted=submitted,
-        smtp_configured=smtp_configured,
-    )
+        flash(error, "danger")
+
+    return render_template("forgot_password.html", email_val=email_val)
 
 
 @auth_bp.route("/reset-password/<token>", methods=["GET", "POST"])

@@ -222,6 +222,7 @@
   }
 
   attachPasswordValidation("registerForm", "regPassword", "confirmPassword");
+  attachPasswordValidation("forgotPasswordForm", "forgotNewPassword", "forgotConfirmPassword");
   attachPasswordValidation("resetPasswordForm", "newResetPassword", "confirmResetPassword");
 
   // Copy admin-generated password reset URL
