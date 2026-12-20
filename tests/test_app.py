@@ -8,10 +8,12 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
 import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import MagicMock, patch
 
 from app import create_app
 from database import init_db
@@ -447,6 +449,136 @@ class CodeBaseTutorTestCase(unittest.TestCase):
         self.assertEqual(aarav_row[8], "15")  # total_lessons
         self.assertEqual(aarav_row[9], "8")   # remaining_lessons
         self.assertEqual(aarav_row[11], "2")  # login_count
+
+    def test_forgot_and_reset_password_flows(self) -> None:
+        """Verify login forgot link, SMTP reset email, admin fallback link, and token security."""
+        # Login page includes Forgot password link
+        login_page = self.client.get("/login")
+        self.assertEqual(login_page.status_code, 200)
+        self.assertIn(b"/forgot-password", login_page.data)
+        self.assertIn(b"Forgot password?", login_page.data)
+
+        # Register an admin and a student
+        self.client.post(
+            "/register",
+            data={
+                "full_name": "Reset Admin",
+                "email": "resetadmin@example.com",
+                "password": "AdminPass123",
+                "confirm_password": "AdminPass123",
+                "preferred_language": "Python",
+            },
+        )
+        self.client.get("/logout")
+        res = self.app.test_cli_runner().invoke(
+            args=["create-admin", "--email", "resetadmin@example.com"], input="y\n"
+        )
+        self.assertEqual(res.exit_code, 0)
+
+        # Non-SMTP forgot-password request never exposes reset token and is non-enumerating
+        for target_email in ("student@codebasetutor.edu", "unknown@example.com"):
+            forgot_resp = self.client.post(
+                "/forgot-password",
+                data={"email": target_email},
+                follow_redirects=True,
+            )
+            self.assertEqual(forgot_resp.status_code, 200)
+            self.assertNotIn(b"/reset-password/", forgot_resp.data)
+
+        # Students cannot generate admin reset links
+        self.client.post(
+            "/login",
+            data={"email": "student@codebasetutor.edu", "password": "Tutor1234"},
+        )
+        student_forbidden = self.client.post("/admin/students/1/reset-link")
+        self.assertEqual(student_forbidden.status_code, 403)
+        self.client.get("/logout")
+
+        # Admin generates a one-time reset link for student id=1
+        self.client.post(
+            "/login",
+            data={"email": "resetadmin@example.com", "password": "AdminPass123"},
+        )
+        gen_resp = self.client.post(
+            "/admin/students/1/reset-link", follow_redirects=True
+        )
+        self.assertEqual(gen_resp.status_code, 200)
+        match = re.search(rb"/reset-password/([A-Za-z0-9_-]+)", gen_resp.data)
+        self.assertIsNotNone(match)
+        raw_token = match.group(1).decode("utf-8")
+
+        # Ensure raw token is NOT stored in SQLite (only SHA-256 hash)
+        conn = sqlite3.connect(self.db_path)
+        stored_hashes = [
+            r[0] for r in conn.execute("SELECT token_hash FROM password_reset_tokens").fetchall()
+        ]
+        self.assertEqual(len(stored_hashes), 1)
+        self.assertNotIn(raw_token, stored_hashes)
+        conn.close()
+
+        # Refreshing detail page clears the one-time reset link from session
+        refresh_detail = self.client.get("/admin/students/1")
+        self.assertNotIn(raw_token.encode("utf-8"), refresh_detail.data)
+        self.client.get("/logout")
+
+        # Student uses the token to reset password (weak/mismatch rejected first)
+        weak_resp = self.client.post(
+            f"/reset-password/{raw_token}",
+            data={"new_password": "short", "confirm_password": "short"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"at least 8 characters", weak_resp.data)
+
+        ok_reset = self.client.post(
+            f"/reset-password/{raw_token}",
+            data={"new_password": "NewTutor999", "confirm_password": "NewTutor999"},
+            follow_redirects=True,
+        )
+        self.assertEqual(ok_reset.status_code, 200)
+        self.assertIn(b"password has been reset successfully", ok_reset.data)
+
+        # Reusing the same token fails
+        reuse_resp = self.client.get(f"/reset-password/{raw_token}", follow_redirects=True)
+        self.assertIn(b"invalid or has expired", reuse_resp.data)
+
+        # Old password fails, new password succeeds
+        old_login = self.client.post(
+            "/login",
+            data={"email": "student@codebasetutor.edu", "password": "Tutor1234"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Invalid email or password", old_login.data)
+
+        new_login = self.client.post(
+            "/login",
+            data={"email": "student@codebasetutor.edu", "password": "NewTutor999"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Aarav Sharma", new_login.data)
+        self.client.get("/logout")
+
+        # SMTP email delivery path sends reset link when SMTP_HOST is configured
+        mock_smtp = MagicMock()
+        mock_smtp_cm = MagicMock()
+        mock_smtp_cm.__enter__.return_value = mock_smtp
+        with patch.dict(
+            os.environ,
+            {
+                "SMTP_HOST": "smtp.example.com",
+                "SMTP_PORT": "587",
+                "SMTP_USER": "mailer@example.com",
+                "SMTP_PASSWORD": "secret",
+            },
+        ), patch("routes.auth.smtplib.SMTP", return_value=mock_smtp_cm):
+            smtp_resp = self.client.post(
+                "/forgot-password",
+                data={"email": "student@codebasetutor.edu"},
+                follow_redirects=True,
+            )
+            self.assertEqual(smtp_resp.status_code, 200)
+            self.assertTrue(mock_smtp.send_message.called)
+            sent_msg = mock_smtp.send_message.call_args[0][0]
+            self.assertIn("/reset-password/", sent_msg.get_body(preferencelist=("plain",)).get_content())
 
 
 if __name__ == "__main__":

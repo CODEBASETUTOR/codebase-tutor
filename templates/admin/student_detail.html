@@ -25,7 +25,23 @@
               {{ student.email }} &bull; Track: <strong>{{ student.preferred_language }}</strong> &bull; Joined {{ student.created_at[:10] }}
             </p>
           </div>
+          <form method="POST" action="{{ url_for('admin.generate_student_reset_link', user_id=student.id) }}">
+            <button type="submit" class="btn btn-secondary btn-sm">Generate Password Reset Link</button>
+          </form>
         </div>
+
+        {% if generated_reset_url %}
+          <div class="glass-card" style="margin-bottom:1.5rem;border-color:var(--glass-border-strong);">
+            <h2 style="margin:0 0 0.4rem;font-size:1.08rem;">One-Time Password Reset Link (Valid 20 Minutes)</h2>
+            <p style="margin:0 0 0.85rem;font-size:0.86rem;color:var(--text-secondary);">
+              Share this secure single-use link directly with <strong>{{ student.email }}</strong>. It is shown only once and expires in 20 minutes.
+            </p>
+            <div style="display:flex;gap:0.65rem;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="generatedResetUrlInput" class="form-control" value="{{ generated_reset_url }}" readonly style="flex:1;min-width:240px;font-family:var(--font-mono);font-size:0.85rem;" />
+              <button type="button" id="copyResetUrlBtn" class="btn btn-primary btn-sm">Copy Link</button>
+            </div>
+          </div>
+        {% endif %}
 
         <div class="grid-4" style="margin-bottom:1.5rem;">
           <div class="glass-card">

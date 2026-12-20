@@ -19,10 +19,17 @@ from flask import (
     redirect,
     render_template,
     request,
+    session,
     url_for,
 )
 
-from database import get_db, parse_utc_str, utc_now
+from database import (
+    create_password_reset_token,
+    get_db,
+    log_activity,
+    parse_utc_str,
+    utc_now,
+)
 
 admin_bp = Blueprint("admin", __name__, url_prefix="/admin")
 
@@ -434,6 +441,11 @@ def student_detail(user_id: int):
         (user_id,),
     ).fetchall()
 
+    generated_reset_url = None
+    if session.get("generated_reset_user_id") == user_id:
+        generated_reset_url = session.pop("generated_reset_url", None)
+        session.pop("generated_reset_user_id", None)
+
     return render_template(
         "admin/student_detail.html",
         student=student,
@@ -447,7 +459,46 @@ def student_detail(user_id: int):
         total_logins=total_logins,
         quiz_attempts=quiz_attempts,
         activities=activities,
+        generated_reset_url=generated_reset_url,
     )
+
+
+@admin_bp.route("/students/<int:user_id>/reset-link", methods=["POST"])
+@admin_required
+def generate_student_reset_link(user_id: int):
+    """Generate a one-time 20-minute password reset link for a user (admin fallback)."""
+    db = get_db()
+    target = db.execute(
+        "SELECT id, full_name, email FROM users WHERE id = ?",
+        (user_id,),
+    ).fetchone()
+    if target is None:
+        abort(404)
+
+    raw_token = create_password_reset_token(
+        db,
+        target["id"],
+        ttl_minutes=20,
+        requested_by=f"admin:{g.user['id']}",
+    )
+    log_activity(
+        db,
+        target["id"],
+        "account",
+        "Admin generated password reset link",
+        f"Issued by {g.user['email']}",
+    )
+    db.commit()
+
+    session["generated_reset_user_id"] = target["id"]
+    session["generated_reset_url"] = url_for(
+        "auth.reset_password", token=raw_token, _external=True
+    )
+    flash(
+        f"One-time password reset link generated for {target['email']} (valid for 20 minutes).",
+        "success",
+    )
+    return redirect(url_for("admin.student_detail", user_id=target["id"]))
 
 
 @admin_bp.route("/login-history")

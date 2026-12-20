@@ -199,12 +199,13 @@
     });
   }
 
-  // Registration client-side password match validation
-  const registerForm = document.getElementById("registerForm");
-  if (registerForm) {
-    registerForm.addEventListener("submit", (e) => {
-      const pw = document.getElementById("regPassword")?.value || "";
-      const confirmPw = document.getElementById("confirmPassword")?.value || "";
+  // Registration & Reset Password client-side password match validation
+  function attachPasswordValidation(formId, pwId, confirmId) {
+    const form = document.getElementById(formId);
+    if (!form) return;
+    form.addEventListener("submit", (e) => {
+      const pw = document.getElementById(pwId)?.value || "";
+      const confirmPw = document.getElementById(confirmId)?.value || "";
       const hasLetter = /[A-Za-z]/.test(pw);
       const hasDigit = /\d/.test(pw);
 
@@ -216,6 +217,25 @@
       if (pw !== confirmPw) {
         e.preventDefault();
         window.showToast("Passwords do not match.");
+      }
+    });
+  }
+
+  attachPasswordValidation("registerForm", "regPassword", "confirmPassword");
+  attachPasswordValidation("resetPasswordForm", "newResetPassword", "confirmResetPassword");
+
+  // Copy admin-generated password reset URL
+  const copyResetBtn = document.getElementById("copyResetUrlBtn");
+  const resetUrlInput = document.getElementById("generatedResetUrlInput");
+  if (copyResetBtn && resetUrlInput) {
+    copyResetBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(resetUrlInput.value);
+        window.showToast("Reset link copied to clipboard!");
+      } catch (_err) {
+        resetUrlInput.select();
+        document.execCommand("copy");
+        window.showToast("Reset link copied!");
       }
     });
   }

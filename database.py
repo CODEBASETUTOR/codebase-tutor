@@ -5,7 +5,9 @@ Uses Python's built-in sqlite3 module with row factory enabled.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from flask import g
@@ -205,6 +207,17 @@ def init_db() -> None:
             user_agent TEXT DEFAULT '',
             FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
         );
+
+        CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            token_hash TEXT NOT NULL UNIQUE,
+            requested_by TEXT NOT NULL DEFAULT 'self',
+            expires_at TEXT NOT NULL,
+            used_at TEXT DEFAULT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+        );
         """
     )
 
@@ -228,6 +241,8 @@ def init_db() -> None:
         CREATE INDEX IF NOT EXISTS idx_login_logs_login_at ON login_logs (login_at);
         CREATE INDEX IF NOT EXISTS idx_enrollments_user_id ON enrollments (user_id);
         CREATE INDEX IF NOT EXISTS idx_lesson_progress_user_course ON lesson_progress (user_id, course_id);
+        CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_user_id ON password_reset_tokens (user_id);
+        CREATE INDEX IF NOT EXISTS idx_password_reset_tokens_expires_at ON password_reset_tokens (expires_at);
         """
     )
     conn.commit()
@@ -322,3 +337,76 @@ def touch_user_last_seen(
     db.execute("UPDATE users SET last_seen_at = ? WHERE id = ?", (now_utc, user_id))
     db.commit()
     return True
+
+
+def _hash_reset_token(raw_token: str) -> str:
+    """Return the SHA-256 hex digest of a raw password reset token."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def create_password_reset_token(
+    db: sqlite3.Connection,
+    user_id: int,
+    ttl_minutes: int = 20,
+    requested_by: str = "self",
+) -> str:
+    """
+    Create a single-use, expiring password reset token for a user.
+    Only the SHA-256 hash is stored in SQLite; the raw token is returned once.
+    """
+    now_dt = utc_now()
+    now_utc = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    expires_utc = (now_dt + timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    # Invalidate any prior unused reset tokens for this user
+    db.execute(
+        "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+        (now_utc, user_id),
+    )
+
+    raw_token = secrets.token_urlsafe(32)
+    db.execute(
+        """
+        INSERT INTO password_reset_tokens (
+            user_id, token_hash, requested_by, expires_at, created_at
+        )
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (user_id, _hash_reset_token(raw_token), requested_by[:64], expires_utc, now_utc),
+    )
+    return raw_token
+
+
+def verify_password_reset_token(db: sqlite3.Connection, raw_token: str) -> sqlite3.Row | None:
+    """Return the matching user/token row if the token exists, is unused, and has not expired."""
+    if not raw_token:
+        return None
+    row = db.execute(
+        """
+        SELECT
+            prt.id AS token_id,
+            prt.user_id,
+            prt.expires_at,
+            u.full_name,
+            u.email
+        FROM password_reset_tokens prt
+        JOIN users u ON u.id = prt.user_id
+        WHERE prt.token_hash = ? AND prt.used_at IS NULL
+        """,
+        (_hash_reset_token(raw_token),),
+    ).fetchone()
+    if row is None:
+        return None
+
+    expires_dt = parse_utc_str(row["expires_at"])
+    if expires_dt is None or utc_now() > expires_dt:
+        return None
+    return row
+
+
+def consume_password_reset_token(db: sqlite3.Connection, user_id: int) -> None:
+    """Mark all unused password reset tokens for the user as consumed."""
+    db.execute(
+        "UPDATE password_reset_tokens SET used_at = ? WHERE user_id = ? AND used_at IS NULL",
+        (utc_now_str(), user_id),
+    )
