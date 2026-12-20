@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}About Us – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="glass-card" style="padding:2.5rem;margin-bottom:2rem;">
+      <span class="section-kicker">Our Story &amp; Purpose</span>
+      <h1 style="margin:0 0 1rem;font-size:clamp(1.85rem,3.4vw,2.6rem);">About CodeBase Tutor</h1>
+      <p style="font-size:1.08rem;color:var(--text-secondary);max-width:860px;margin:0;">
+        CodeBase Tutor is an educational platform created to make programming simple, interactive, and accessible for everyone. Our mission is to help students develop practical coding skills through structured lessons, hands-on practice, and interactive learning.
+      </p>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:2rem;">
+      <div class="glass-card glass-card-hover">
+        <span class="badge badge-intermediate" style="margin-bottom:0.85rem;">Our Mission</span>
+        <h2 style="margin:0 0 0.65rem;">Empowering Beginners with Confidence</h2>
+        <p style="color:var(--text-secondary);margin:0;">
+          We eliminate the steep initial barrier of learning software development by combining bite-sized explanations, curated code examples, instant playground feedback, and self-paced quizzes.
+        </p>
+      </div>
+
+      <div class="glass-card glass-card-hover">
+        <span class="badge badge-live" style="margin-bottom:0.85rem;">Our Vision</span>
+        <h2 style="margin:0 0 0.65rem;">Accessible Tech Education for Every Student</h2>
+        <p style="color:var(--text-secondary);margin:0;">
+          To become a trusted digital companion for college students and self-learners worldwide—bridging classroom theory and practical problem-solving across Python, Java, C, C++, HTML/CSS, and JavaScript.
+        </p>
+      </div>
+    </div>
+
+    <div class="glass-card">
+      <h2 style="margin:0 0 1.25rem;font-size:1.45rem;">Key Platform Highlights</h2>
+      <div class="grid-3">
+        <div>
+          <h3 style="margin:0 0 0.35rem;color:#c4b5fd;">Structured Language Courses</h3>
+          <p style="margin:0;color:var(--text-secondary);font-size:0.92rem;">Six full tracks with lesson-by-lesson completion tracking stored persistently in SQLite.</p>
+        </div>
+        <div>
+          <h3 style="margin:0 0 0.35rem;color:#38bdf8;">Interactive Coding Playground</h3>
+          <p style="margin:0;color:var(--text-secondary);font-size:0.92rem;">Safe Python sandbox execution, browser-native JavaScript execution, and live HTML/CSS rendering.</p>
+        </div>
+        <div>
+          <h3 style="margin:0 0 0.35rem;color:#6ee7b7;">Analytics &amp; Streaks</h3>
+          <p style="margin:0;color:var(--text-secondary);font-size:0.92rem;">Personalized dashboard tracking completed lessons, quiz scores, and daily learning streaks.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

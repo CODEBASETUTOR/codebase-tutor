@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Tutorials – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="page-hero" style="margin-bottom:2rem;">
+      <span class="section-kicker">Core Programming Concepts</span>
+      <h1>Beginner-Friendly Tutorials</h1>
+      <p>Master foundational computer science topics with clear explanations, runnable code examples, and quick practice checks.</p>
+    </div>
+
+    <form method="GET" action="{{ url_for('main.tutorials') }}" class="glass-card" style="padding:1.1rem 1.3rem;margin-bottom:2rem;display:flex;flex-wrap:wrap;gap:0.85rem;align-items:center;justify-content:space-between;">
+      <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+        <a href="{{ url_for('main.tutorials', q=search_query) }}" class="btn btn-sm {{ 'btn-primary' if not selected_category else 'btn-secondary' }}">All Topics</a>
+        {% for cat in categories %}
+          <a href="{{ url_for('main.tutorials', category=cat, q=search_query) }}" class="btn btn-sm {{ 'btn-primary' if selected_category == cat else 'btn-secondary' }}">{{ cat }}</a>
+        {% endfor %}
+      </div>
+
+      <div style="display:flex;gap:0.5rem;flex:1;max-width:340px;">
+        <input type="hidden" name="category" value="{{ selected_category }}" />
+        <input type="search" name="q" value="{{ search_query }}" class="form-control" placeholder="Search tutorials..." style="padding:0.5rem 0.85rem;" />
+        <button type="submit" class="btn btn-primary btn-sm">Search</button>
+      </div>
+    </form>
+
+    <div class="grid-3">
+      {% for tut in tutorials %}
+        <article class="glass-card glass-card-hover course-card">
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.75rem;">
+              <span class="badge badge-intermediate">{{ tut.category }}</span>
+              <span style="font-size:0.8rem;color:var(--text-muted);">{{ tut.read_minutes }} min read</span>
+            </div>
+            <h3 style="margin:0 0 0.5rem;">{{ tut.display_order }}. {{ tut.title }}</h3>
+            <p>{{ tut.summary }}</p>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;">
+            <span class="badge {{ 'badge-beginner' if tut.difficulty == 'Beginner' else 'badge-intermediate' }}">{{ tut.difficulty }}</span>
+            <a href="{{ url_for('main.tutorial_detail', slug=tut.slug) }}" class="btn btn-primary btn-sm">Read Tutorial &rarr;</a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}

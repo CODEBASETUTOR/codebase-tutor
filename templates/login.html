@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Login – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="container" style="max-width:480px;">
+    <div class="glass-card">
+      <span class="section-kicker">Welcome Back</span>
+      <h1 style="margin:0 0 0.45rem;font-size:1.85rem;">Student Sign In</h1>
+      <p style="margin:0 0 1.4rem;color:var(--text-secondary);">Sign in to continue your lessons, coding streak, and saved quiz progress.</p>
+
+      <div class="alert alert-info" style="font-size:0.85rem;">
+        <div>
+          <strong>Demo Student Account:</strong><br />
+          Email: <code>student@codebasetutor.edu</code> &bull; Password: <code>Tutor1234</code>
+        </div>
+        <button type="button" id="fillDemoBtn" class="btn btn-secondary btn-sm">Fill</button>
+      </div>
+
+      <form method="POST" action="{{ url_for('auth.login') }}" novalidate>
+        <input type="hidden" name="next" value="{{ next_url }}" />
+
+        <div class="form-group">
+          <label for="loginEmail" class="form-label">Email Address</label>
+          <input type="email" id="loginEmail" name="email" value="{{ email_val }}" class="form-control" required placeholder="you@example.com" />
+        </div>
+
+        <div class="form-group">
+          <label for="loginPassword" class="form-label">Password</label>
+          <input type="password" id="loginPassword" name="password" class="form-control" required placeholder="Enter your password" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:0.5rem;">Sign In</button>
+      </form>
+
+      <p style="text-align:center;margin:1.25rem 0 0;color:var(--text-secondary);font-size:0.92rem;">
+        New to CodeBase Tutor? <a href="{{ url_for('auth.register') }}" style="color:#c4b5fd;font-weight:600;">Create a Student Account</a>
+      </p>
+    </div>
+  </div>
+</section>
+{% endblock %}

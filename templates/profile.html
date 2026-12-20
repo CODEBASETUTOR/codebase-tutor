@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+
+{% block title %}My Profile – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:1.75rem;">
+      <div>
+        <span class="section-kicker">Student Account</span>
+        <h1 style="margin:0;font-size:2rem;">{{ current_user.full_name }}</h1>
+        <p style="margin:0.25rem 0 0;color:var(--text-secondary);">{{ current_user.email }} &bull; Member since {{ current_user.created_at[:10] }}</p>
+      </div>
+      <a href="{{ url_for('auth.dashboard') }}" class="btn btn-secondary btn-sm">&larr; Back to Dashboard</a>
+    </div>
+
+    <div class="grid-2" style="align-items:start;">
+      <div class="glass-card">
+        <h2 style="margin:0 0 1rem;font-size:1.25rem;">Profile Information</h2>
+        <form method="POST" action="{{ url_for('auth.profile') }}">
+          <input type="hidden" name="action" value="update_profile" />
+          <div class="form-group">
+            <label for="profileName" class="form-label">Full Name</label>
+            <input type="text" id="profileName" name="full_name" value="{{ current_user.full_name }}" class="form-control" required minlength="2" />
+          </div>
+          <div class="form-group">
+            <label for="profileLang" class="form-label">Preferred Language</label>
+            <select id="profileLang" name="preferred_language" class="form-control">
+              {% for lang in ['Python', 'JavaScript', 'HTML & CSS', 'Java', 'C', 'C++'] %}
+                <option value="{{ lang }}" {% if current_user.preferred_language == lang %}selected{% endif %}>{{ lang }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="profileBio" class="form-label">Learning Goal / Bio</label>
+            <textarea id="profileBio" name="bio" rows="3" class="form-control" maxlength="300">{{ current_user.bio }}</textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">Save Profile</button>
+        </form>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:1.5rem;">
+        <div class="glass-card">
+          <h2 style="margin:0 0 1rem;font-size:1.25rem;">Change Password</h2>
+          <form method="POST" action="{{ url_for('auth.profile') }}">
+            <input type="hidden" name="action" value="change_password" />
+            <div class="form-group">
+              <label for="currentPw" class="form-label">Current Password</label>
+              <input type="password" id="currentPw" name="current_password" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label for="newPw" class="form-label">New Password</label>
+              <input type="password" id="newPw" name="new_password" class="form-control" required minlength="8" placeholder="8+ chars, letters & numbers" />
+            </div>
+            <div class="form-group">
+              <label for="confirmPw" class="form-label">Confirm New Password</label>
+              <input type="password" id="confirmPw" name="confirm_password" class="form-control" required minlength="8" />
+            </div>
+            <button type="submit" class="btn btn-secondary">Update Password</button>
+          </form>
+        </div>
+
+        <div class="glass-card">
+          <h2 style="margin:0 0 0.85rem;font-size:1.15rem;">Recent Quiz Scores ({{ completed_count }} lessons completed)</h2>
+          {% if quiz_history %}
+            {% for qh in quiz_history %}
+              <div class="activity-item">
+                <div>
+                  <strong>{{ qh.quiz_title }}</strong>
+                  <div style="font-size:0.8rem;color:var(--text-muted);">{{ qh.score }}/{{ qh.total_questions }} correct</div>
+                </div>
+                <span class="badge {{ 'badge-live' if qh.percentage >= 60 else 'badge-simulated' }}">{{ qh.percentage }}%</span>
+              </div>
+            {% endfor %}
+          {% else %}
+            <p style="color:var(--text-muted);margin:0;">No quiz attempts yet. <a href="{{ url_for('main.quizzes') }}" style="color:#c4b5fd;">Take a quiz &rarr;</a></p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+
+{% block title %}{{ student.full_name }} – Student Detail{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="admin-layout">
+      {% include "admin/_sidebar.html" %}
+
+      <div class="admin-main">
+        <div class="admin-header-row">
+          <div>
+            <a href="{{ url_for('admin.students') }}" class="btn btn-secondary btn-sm" style="margin-bottom:0.75rem;">&larr; All Students</a>
+            <div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+              <h1 style="margin:0;font-size:clamp(1.5rem,3vw,2.1rem);">{{ student.full_name }}</h1>
+              {% if is_active %}
+                <span class="badge badge-active"><span class="status-dot active"></span>Active (15m)</span>
+              {% else %}
+                <span class="badge badge-offline"><span class="status-dot"></span>Offline</span>
+              {% endif %}
+              <span class="badge {{ 'badge-admin' if student.role == 'admin' else 'badge-intermediate' }}">{{ student.role | capitalize }}</span>
+            </div>
+            <p style="margin:0.35rem 0 0;color:var(--text-secondary);">
+              {{ student.email }} &bull; Track: <strong>{{ student.preferred_language }}</strong> &bull; Joined {{ student.created_at[:10] }}
+            </p>
+          </div>
+        </div>
+
+        <div class="grid-4" style="margin-bottom:1.5rem;">
+          <div class="glass-card">
+            <span class="admin-kpi-label">Completed Lessons</span>
+            <div class="stat-value" style="color:var(--cyan-400);">{{ completed_lessons }} / {{ total_lessons }}</div>
+            <span class="admin-kpi-sub">{{ remaining_lessons }} remaining ({{ overall_pct }}%)</span>
+          </div>
+          <div class="glass-card">
+            <span class="admin-kpi-label">Successful Logins</span>
+            <div class="stat-value" style="color:#c4b5fd;">{{ total_logins }}</div>
+            <span class="admin-kpi-sub">Last: {{ student.last_login_at | format_utc }}</span>
+          </div>
+          <div class="glass-card">
+            <span class="admin-kpi-label">Learning Streak</span>
+            <div class="stat-value" style="color:var(--amber-400);">{{ student.streak_days }} Days</div>
+            <span class="admin-kpi-sub">Last active: {{ student.last_active_date or '—' }}</span>
+          </div>
+          <div class="glass-card">
+            <span class="admin-kpi-label">Playground Runs</span>
+            <div class="stat-value" style="color:var(--emerald-400);">{{ student.practice_runs }}</div>
+            <span class="admin-kpi-sub">Last seen: {{ student.last_seen_at | format_utc }}</span>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:1.5rem;">
+          <h2 style="margin:0 0 1rem;font-size:1.18rem;">Enrolled Course Progress</h2>
+          {% if course_progress %}
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Course</th>
+                    <th>Completed</th>
+                    <th>Total</th>
+                    <th>Remaining</th>
+                    <th>Completion</th>
+                    <th>Last Completed Lesson</th>
+                    <th>Last Progress Update</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for cp in course_progress %}
+                    <tr>
+                      <td>
+                        <strong>{{ cp.course_title }}</strong>
+                        <div class="admin-cell-sub">Enrolled: {{ cp.enrolled_at[:10] }}</div>
+                      </td>
+                      <td>{{ cp.completed_lessons }}</td>
+                      <td>{{ cp.total_lessons }}</td>
+                      <td>{{ cp.remaining_lessons }}</td>
+                      <td style="min-width:140px;">
+                        <div class="admin-progress-cell">
+                          <div class="progress-track">
+                            <div class="progress-fill" style="width: {{ cp.completion_pct }}%;"></div>
+                          </div>
+                          <span>{{ cp.completion_pct }}%</span>
+                        </div>
+                      </td>
+                      <td>{{ cp.last_completed_lesson or 'None yet' }}</td>
+                      <td>{{ cp.last_progress_update or '—' }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p style="color:var(--text-muted);margin:0;">This student has not enrolled in any courses yet.</p>
+          {% endif %}
+        </div>
+
+        <div class="grid-2" style="align-items:start;">
+          <div class="glass-card">
+            <h2 style="margin:0 0 1rem;font-size:1.15rem;">Individual Login Records</h2>
+            {% if login_records %}
+              <div class="admin-table-wrap">
+                <table class="admin-table">
+                  <thead>
+                    <tr>
+                      <th>Login Timestamp (UTC)</th>
+                      <th>IP Address</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for lr in login_records %}
+                      <tr>
+                        <td>{{ lr.login_at | format_utc }}</td>
+                        <td><code>{{ lr.ip_address or '—' }}</code></td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            {% else %}
+              <p style="color:var(--text-muted);margin:0;">No logins recorded yet.</p>
+            {% endif %}
+          </div>
+
+          <div class="glass-card">
+            <h2 style="margin:0 0 1rem;font-size:1.15rem;">Quiz Attempts &amp; Activities</h2>
+            {% if quiz_attempts %}
+              <div style="margin-bottom:1.25rem;">
+                {% for qa in quiz_attempts %}
+                  <div class="activity-item">
+                    <div>
+                      <strong style="font-size:0.92rem;">{{ qa.quiz_title }}</strong>
+                      <div class="admin-cell-sub">{{ qa.score }}/{{ qa.total_questions }} &bull; {{ qa.attempted_at }}</div>
+                    </div>
+                    <span class="badge {{ 'badge-live' if qa.percentage >= 60 else 'badge-simulated' }}">{{ qa.percentage }}%</span>
+                  </div>
+                {% endfor %}
+              </div>
+            {% endif %}
+
+            {% if activities %}
+              {% for act in activities %}
+                <div class="activity-item">
+                  <div>
+                    <strong style="font-size:0.9rem;">{{ act.title }}</strong>
+                    <div class="admin-cell-sub">{{ act.detail }}</div>
+                  </div>
+                  <span class="admin-cell-sub" style="white-space:nowrap;">{{ act.created_at[:10] }}</span>
+                </div>
+              {% endfor %}
+            {% elif not quiz_attempts %}
+              <p style="color:var(--text-muted);margin:0;">No quiz attempts or activities recorded yet.</p>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

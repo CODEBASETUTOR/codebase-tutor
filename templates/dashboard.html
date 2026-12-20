@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% from "_macros.html" import course_icon %}
+
+{% block title %}Student Dashboard – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:2rem;">
+      <div>
+        <span class="section-kicker">Learning Dashboard</span>
+        <h1 style="margin:0;font-size:clamp(1.65rem,3vw,2.3rem);">Welcome back, {{ current_user.full_name }}!</h1>
+        <p style="margin:0.3rem 0 0;color:var(--text-secondary);">Primary Track: <strong>{{ current_user.preferred_language }}</strong> &bull; Keep your daily momentum going.</p>
+      </div>
+
+      <div style="display:flex;gap:0.75rem;flex-wrap:wrap;">
+        <a href="{{ url_for('main.practice') }}" class="btn btn-primary btn-sm">Open Code Playground</a>
+        <a href="{{ url_for('auth.profile') }}" class="btn btn-secondary btn-sm">Edit Profile</a>
+      </div>
+    </div>
+
+    <div class="grid-4" style="margin-bottom:1.75rem;">
+      <div class="glass-card">
+        <span style="color:var(--text-muted);font-size:0.85rem;">Learning Streak</span>
+        <div class="stat-value" style="color:var(--amber-400);">{{ current_user.streak_days }} Days</div>
+        <span style="font-size:0.82rem;color:var(--text-secondary);">Active daily practice</span>
+      </div>
+
+      <div class="glass-card">
+        <span style="color:var(--text-muted);font-size:0.85rem;">Completed Lessons</span>
+        <div class="stat-value" style="color:var(--cyan-400);">{{ total_completed_lessons }} / {{ total_enrolled_lessons }}</div>
+        <span style="font-size:0.82rem;color:var(--text-secondary);">{{ overall_progress }}% overall completion</span>
+      </div>
+
+      <div class="glass-card">
+        <span style="color:var(--text-muted);font-size:0.85rem;">Code Playground Runs</span>
+        <div class="stat-value" style="color:#c4b5fd;">{{ current_user.practice_runs }}</div>
+        <span style="font-size:0.82rem;color:var(--text-secondary);">Hands-on code executions</span>
+      </div>
+
+      <div class="glass-card">
+        <span style="color:var(--text-muted);font-size:0.85rem;">Average Quiz Score</span>
+        <div class="stat-value" style="color:var(--emerald-400);">{{ avg_quiz_score }}%</div>
+        <span style="font-size:0.82rem;color:var(--text-secondary);">{{ quiz_attempts_count }} quiz attempt(s)</span>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:1.75rem;">
+      <div class="glass-card">
+        <h2 style="margin:0 0 0.25rem;font-size:1.2rem;">Weekly Learning Activity</h2>
+        <p style="margin:0 0 1rem;font-size:0.85rem;color:var(--text-muted);">Completed lessons, quizzes &amp; playground runs over the last 7 days</p>
+        <div class="chart-canvas-wrap">
+          <canvas id="weeklyActivityChart" aria-label="Weekly learning activity chart"></canvas>
+        </div>
+      </div>
+
+      <div class="glass-card">
+        <h2 style="margin:0 0 0.25rem;font-size:1.2rem;">Course Progress Breakdown</h2>
+        <p style="margin:0 0 1rem;font-size:0.85rem;color:var(--text-muted);">Completion percentage across your enrolled courses</p>
+        <div class="chart-canvas-wrap">
+          <canvas id="courseProgressChart" aria-label="Course progress chart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="align-items:start;">
+      <div class="glass-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1.1rem;">
+          <h2 style="margin:0;font-size:1.22rem;">Enrolled Courses</h2>
+          <a href="{{ url_for('main.courses') }}" style="color:#c4b5fd;font-size:0.88rem;">Browse All &rarr;</a>
+        </div>
+
+        {% if enrolled_courses %}
+          <div style="display:flex;flex-direction:column;gap:1rem;">
+            {% for c in enrolled_courses %}
+              <div style="padding:1rem;border-radius:14px;background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.6rem;">
+                  <div style="display:flex;align-items:center;gap:0.75rem;">
+                    {{ course_icon(c.icon_key, c.accent_color) }}
+                    <div>
+                      <strong style="display:block;">{{ c.title }}</strong>
+                      <span style="font-size:0.82rem;color:var(--text-muted);">{{ c.completed_lessons }} of {{ c.total_lessons }} lessons completed</span>
+                    </div>
+                  </div>
+                  <a href="{{ url_for('main.course_detail', slug=c.slug) }}" class="btn btn-primary btn-sm">Resume</a>
+                </div>
+                <div class="progress-track">
+                  <div class="progress-fill" style="width: {{ c.progress_pct }}%;"></div>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p style="color:var(--text-secondary);">You haven't enrolled in a course yet. Pick a course below to start tracking your progress!</p>
+          <a href="{{ url_for('main.courses') }}" class="btn btn-primary btn-sm">Explore Courses</a>
+        {% endif %}
+
+        {% if suggested_courses %}
+          <div style="margin-top:1.5rem;padding-top:1.15rem;border-top:1px solid rgba(255,255,255,0.08);">
+            <h3 style="margin:0 0 0.75rem;font-size:1rem;color:var(--text-secondary);">Recommended Next Courses</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
+              {% for sc in suggested_courses %}
+                <a href="{{ url_for('main.course_detail', slug=sc.slug) }}" class="btn btn-secondary btn-sm">+ {{ sc.title }}</a>
+              {% endfor %}
+            </div>
+          </div>
+        {% endif %}
+      </div>
+
+      <div class="glass-card">
+        <h2 style="margin:0 0 1rem;font-size:1.22rem;">Recent Activities</h2>
+        {% if recent_activities %}
+          <div>
+            {% for act in recent_activities %}
+              <div class="activity-item">
+                <div>
+                  <strong style="display:block;font-size:0.95rem;">{{ act.title }}</strong>
+                  <span style="font-size:0.82rem;color:var(--text-muted);">{{ act.detail }}</span>
+                </div>
+                <span style="font-size:0.78rem;color:var(--text-muted);white-space:nowrap;">{{ act.created_at[:10] }}</span>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p style="color:var(--text-muted);">No activity logged yet. Complete a lesson or run code in the playground!</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+
+<script id="weeklyLabelsData" type="application/json">{{ weekly_labels | tojson }}</script>
+<script id="weeklyCountsData" type="application/json">{{ weekly_counts | tojson }}</script>
+<script id="enrolledProgressData" type="application/json">
+[
+  {% for c in enrolled_courses %}
+    {"title": {{ c.language | tojson }}, "progress": {{ c.progress_pct }}}{% if not loop.last %},{% endif %}
+  {% endfor %}
+]
+</script>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+
+{% block title %}Admin Dashboard – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="admin-layout">
+      {% include "admin/_sidebar.html" %}
+
+      <div class="admin-main">
+        <div class="admin-header-row">
+          <div>
+            <span class="section-kicker">Administrator Analytics</span>
+            <h1 style="margin:0;font-size:clamp(1.6rem,3vw,2.2rem);">Admin Dashboard</h1>
+            <p style="margin:0.3rem 0 0;color:var(--text-secondary);">
+              Live student enrollment, lesson completion, and UTC login telemetry from SQLite.
+            </p>
+          </div>
+          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+            <a href="{{ url_for('admin.students') }}" class="btn btn-primary btn-sm">View All Students</a>
+            <a href="{{ url_for('admin.export_progress_csv') }}" class="btn btn-secondary btn-sm">Download Progress CSV</a>
+          </div>
+        </div>
+
+        <div class="grid-3 admin-kpi-grid" style="margin-bottom:1.5rem;">
+          <div class="glass-card">
+            <span class="admin-kpi-label">Total Registered Students</span>
+            <div class="stat-value" style="color:var(--cyan-400);">{{ total_students }}</div>
+            <span class="admin-kpi-sub">Accounts with student role</span>
+          </div>
+
+          <div class="glass-card">
+            <span class="admin-kpi-label">Total Successful Logins</span>
+            <div class="stat-value" style="color:#c4b5fd;">{{ total_logins }}</div>
+            <span class="admin-kpi-sub">{{ student_logins_count }} student login(s) recorded</span>
+          </div>
+
+          <div class="glass-card">
+            <span class="admin-kpi-label">Active Students (15m)</span>
+            <div class="stat-value" style="color:var(--emerald-400);">{{ active_students }}</div>
+            <span class="admin-kpi-sub">Seen within the last 15 minutes</span>
+          </div>
+
+          <div class="glass-card">
+            <span class="admin-kpi-label">Average Course Completion</span>
+            <div class="stat-value" style="color:var(--amber-400);">{{ avg_course_completion }}%</div>
+            <span class="admin-kpi-sub">Across {{ total_enrollments }} enrollment(s)</span>
+          </div>
+
+          <div class="glass-card">
+            <span class="admin-kpi-label">Completed Courses</span>
+            <div class="stat-value" style="color:var(--emerald-400);">{{ completed_courses }}</div>
+            <span class="admin-kpi-sub">Enrollments at 100% lessons</span>
+          </div>
+
+          <div class="glass-card">
+            <span class="admin-kpi-label">Incomplete Courses</span>
+            <div class="stat-value" style="color:var(--rose-400);">{{ incomplete_courses }}</div>
+            <span class="admin-kpi-sub">Enrollments with remaining lessons</span>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:1.5rem;">
+          <div class="glass-card">
+            <h2 style="margin:0 0 0.25rem;font-size:1.15rem;">7-Day Successful Logins</h2>
+            <p style="margin:0 0 1rem;font-size:0.84rem;color:var(--text-muted);">Daily authenticated login events (UTC)</p>
+            <div class="chart-canvas-wrap">
+              <canvas id="adminLoginChart" aria-label="7-day login activity chart"></canvas>
+            </div>
+          </div>
+
+          <div class="glass-card">
+            <h2 style="margin:0 0 0.25rem;font-size:1.15rem;">Course Completion Breakdown</h2>
+            <p style="margin:0 0 1rem;font-size:0.84rem;color:var(--text-muted);">Average student completion percentage by course</p>
+            <div class="chart-canvas-wrap">
+              <canvas id="adminCourseChart" aria-label="Course completion breakdown chart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:1.5rem;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:1rem;">
+            <div>
+              <h2 style="margin:0;font-size:1.18rem;">Student Progress Snapshot</h2>
+              <p style="margin:0.2rem 0 0;font-size:0.84rem;color:var(--text-muted);">Recent students with real-time lesson completion</p>
+            </div>
+            <a href="{{ url_for('admin.students') }}" style="color:#c4b5fd;font-size:0.88rem;">Manage All Students &rarr;</a>
+          </div>
+
+          {% if recent_students %}
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Status</th>
+                    <th>Courses</th>
+                    <th>Lessons</th>
+                    <th>Completion</th>
+                    <th>Last Login</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for s in recent_students %}
+                    <tr>
+                      <td>
+                        <a href="{{ url_for('admin.student_detail', user_id=s.id) }}" class="admin-link">
+                          <strong>{{ s.full_name }}</strong>
+                        </a>
+                        <div class="admin-cell-sub">{{ s.email }}</div>
+                      </td>
+                      <td>
+                        {% if s.is_active %}
+                          <span class="badge badge-active"><span class="status-dot active"></span>Active</span>
+                        {% else %}
+                          <span class="badge badge-offline"><span class="status-dot"></span>Offline</span>
+                        {% endif %}
+                      </td>
+                      <td>{{ s.enrolled_courses_count }}</td>
+                      <td>{{ s.completed_lessons }} / {{ s.total_lessons }}</td>
+                      <td style="min-width:140px;">
+                        <div class="admin-progress-cell">
+                          <div class="progress-track">
+                            <div class="progress-fill" style="width: {{ s.completion_pct }}%;"></div>
+                          </div>
+                          <span>{{ s.completion_pct }}%</span>
+                        </div>
+                      </td>
+                      <td>{{ s.last_login_at | format_utc }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p style="color:var(--text-muted);margin:0;">No registered students found yet.</p>
+          {% endif %}
+        </div>
+
+        <div class="glass-card">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:1rem;">
+            <div>
+              <h2 style="margin:0;font-size:1.18rem;">Recent Login Events</h2>
+              <p style="margin:0.2rem 0 0;font-size:0.84rem;color:var(--text-muted);">Latest recorded successful authentications</p>
+            </div>
+            <a href="{{ url_for('admin.login_history') }}" style="color:#c4b5fd;font-size:0.88rem;">Full Login History &rarr;</a>
+          </div>
+
+          {% if recent_logins %}
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Role</th>
+                    <th>Timestamp (UTC)</th>
+                    <th>IP Address</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for log in recent_logins %}
+                    <tr>
+                      <td>
+                        <a href="{{ url_for('admin.student_detail', user_id=log.user_id) }}" class="admin-link">
+                          <strong>{{ log.full_name }}</strong>
+                        </a>
+                        <div class="admin-cell-sub">{{ log.email }}</div>
+                      </td>
+                      <td>
+                        <span class="badge {{ 'badge-admin' if log.role == 'admin' else 'badge-intermediate' }}">
+                          {{ log.role | capitalize }}
+                        </span>
+                      </td>
+                      <td>{{ log.login_at | format_utc }}</td>
+                      <td><code>{{ log.ip_address or '—' }}</code></td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p style="color:var(--text-muted);margin:0;">No login events recorded yet.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script id="adminLoginLabelsData" type="application/json">{{ login_chart_labels | tojson }}</script>
+<script id="adminLoginCountsData" type="application/json">{{ login_chart_counts | tojson }}</script>
+<script id="adminCourseChartData" type="application/json">{{ course_chart_data | tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/admin.js') }}"></script>
+{% endblock %}

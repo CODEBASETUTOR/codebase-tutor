@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}Quizzes – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="page-hero" style="margin-bottom:2rem;">
+      <span class="section-kicker">Skill Assessments</span>
+      <h1>Interactive Coding Quizzes</h1>
+      <p>Test your understanding with instant grading, answer explanations, and score tracking saved to your profile.</p>
+    </div>
+
+    <div class="grid-3">
+      {% for q in quizzes %}
+        <article class="glass-card glass-card-hover course-card">
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;margin-bottom:0.75rem;">
+              <span class="badge badge-intermediate">{{ q.category }}</span>
+              <span class="badge {{ 'badge-beginner' if q.difficulty == 'Beginner' else 'badge-intermediate' }}">{{ q.difficulty }}</span>
+            </div>
+            <h3 style="margin:0 0 0.5rem;">{{ q.title }}</h3>
+            <p>{{ q.description }}</p>
+          </div>
+
+          <div>
+            <div class="course-meta">
+              <span>{{ q.question_count }} Questions</span>
+              {% if q.best_score is not none %}
+                <span style="color:var(--emerald-400);font-weight:600;">Best: {{ q.best_score }}%</span>
+              {% else %}
+                <span>Not Attempted</span>
+              {% endif %}
+            </div>
+            <a href="{{ url_for('main.quiz_detail', slug=q.slug) }}" class="btn btn-primary" style="width:100%;">
+              {{ 'Retake Quiz' if q.best_score is not none else 'Start Quiz' }}
+            </a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+
+{% block title %}{{ quiz.title }} – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container" style="max-width:860px;">
+    <div style="margin-bottom:1.25rem;display:flex;justify-content:space-between;align-items:center;">
+      <a href="{{ url_for('main.quizzes') }}" class="btn btn-secondary btn-sm">&larr; All Quizzes</a>
+      <span class="badge badge-intermediate">{{ quiz.category }} &bull; {{ questions | length }} Questions</span>
+    </div>
+
+    <div class="glass-card" style="margin-bottom:1.5rem;">
+      <h1 style="margin:0 0 0.45rem;font-size:1.85rem;">{{ quiz.title }}</h1>
+      <p style="margin:0;color:var(--text-secondary);">{{ quiz.description }}</p>
+      {% if not current_user %}
+        <div class="alert alert-info" style="margin-top:1rem;margin-bottom:0;font-size:0.86rem;">
+          <span>Tip: <a href="{{ url_for('auth.login', next=request.path) }}" style="text-decoration:underline;font-weight:600;">Sign in</a> to save your quiz scores to your dashboard.</span>
+        </div>
+      {% endif %}
+    </div>
+
+    <div id="quizResultBanner" class="glass-card" style="display:none;margin-bottom:1.5rem;border-color:var(--glass-border-strong);">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;">
+        <div>
+          <span id="quizResultStatus" class="badge badge-live">Completed</span>
+          <h2 id="quizScoreHeadline" style="margin:0.4rem 0 0.2rem;"></h2>
+          <p id="quizScoreSubtext" style="margin:0;color:var(--text-secondary);"></p>
+        </div>
+        <button type="button" id="retryQuizBtn" class="btn btn-secondary">Retry Quiz</button>
+      </div>
+    </div>
+
+    <form id="quizForm" data-quiz-slug="{{ quiz.slug }}">
+      {% for q in questions %}
+        {% set q_index = loop.index0 %}
+        <div class="glass-card quiz-question-card" data-question-index="{{ q_index }}" style="margin-bottom:1.15rem;">
+          <p style="margin:0 0 0.9rem;font-weight:700;font-size:1.05rem;">
+            Question {{ loop.index }} of {{ questions | length }}: {{ q.question }}
+          </p>
+
+          <div>
+            {% for opt in q.options %}
+              <label class="quiz-option" data-option-index="{{ loop.index0 }}">
+                <input type="radio" name="q_{{ q_index }}" value="{{ loop.index0 }}" style="accent-color:#8b5cf6;" />
+                <span>{{ opt }}</span>
+              </label>
+            {% endfor %}
+          </div>
+
+          <div class="quiz-explanation" style="display:none;margin-top:0.85rem;padding:0.75rem 0.95rem;border-radius:10px;font-size:0.9rem;"></div>
+        </div>
+      {% endfor %}
+
+      <div style="display:flex;flex-wrap:wrap;gap:0.85rem;justify-content:flex-end;margin-top:1.5rem;">
+        <button type="button" id="resetQuizFormBtn" class="btn btn-secondary">Clear Answers</button>
+        <button type="submit" id="submitQuizBtn" class="btn btn-primary">Submit Quiz &amp; View Score</button>
+      </div>
+    </form>
+  </div>
+</section>
+{% endblock %}
+
+{% block scripts %}
+  <script src="{{ url_for('static', filename='js/quiz.js') }}"></script>
+{% endblock %}

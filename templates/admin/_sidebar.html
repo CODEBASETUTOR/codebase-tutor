@@ -1,0 +1,39 @@
+<aside class="glass-card admin-sidebar">
+  <div class="admin-sidebar-header">
+    <span class="section-kicker" style="margin-bottom:0.45rem;">Admin Panel</span>
+    <h2 style="margin:0;font-size:1.15rem;">CodeBase Control</h2>
+    <p style="margin:0.25rem 0 0;font-size:0.82rem;color:var(--text-muted);">
+      Signed in as {{ current_user.full_name }}
+    </p>
+  </div>
+
+  <nav class="admin-nav" aria-label="Admin navigation">
+    <a href="{{ url_for('admin.dashboard') }}"
+       class="admin-nav-link {% if request.endpoint == 'admin.dashboard' %}active{% endif %}">
+      <span>Overview Dashboard</span>
+    </a>
+    <a href="{{ url_for('admin.students') }}"
+       class="admin-nav-link {% if request.endpoint in ('admin.students', 'admin.student_detail') %}active{% endif %}">
+      <span>Students &amp; Progress</span>
+    </a>
+    <a href="{{ url_for('admin.login_history') }}"
+       class="admin-nav-link {% if request.endpoint == 'admin.login_history' %}active{% endif %}">
+      <span>Login History</span>
+    </a>
+  </nav>
+
+  <div class="admin-sidebar-section">
+    <div class="admin-sidebar-label">CSV Reports</div>
+    <div style="display:flex;flex-direction:column;gap:0.45rem;">
+      <a href="{{ url_for('admin.export_students_csv') }}" class="btn btn-secondary btn-sm">Export Students CSV</a>
+      <a href="{{ url_for('admin.export_progress_csv') }}" class="btn btn-secondary btn-sm">Export Progress CSV</a>
+      <a href="{{ url_for('admin.export_login_history_csv') }}" class="btn btn-secondary btn-sm">Export Logins CSV</a>
+    </div>
+  </div>
+
+  <div class="admin-sidebar-section">
+    <a href="{{ url_for('auth.dashboard') }}" class="admin-nav-link">
+      <span>&larr; Student View</span>
+    </a>
+  </div>
+</aside>

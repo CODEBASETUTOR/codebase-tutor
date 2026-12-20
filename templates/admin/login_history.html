@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+
+{% block title %}Login History – Admin Dashboard{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="admin-layout">
+      {% include "admin/_sidebar.html" %}
+
+      <div class="admin-main">
+        <div class="admin-header-row">
+          <div>
+            <span class="section-kicker">Authentication Audit</span>
+            <h1 style="margin:0;font-size:clamp(1.6rem,3vw,2.15rem);">Login History</h1>
+            <p style="margin:0.3rem 0 0;color:var(--text-secondary);">
+              Total successful logins per user and individual UTC authentication logs.
+            </p>
+          </div>
+          <a href="{{ url_for('admin.export_login_history_csv') }}" class="btn btn-primary btn-sm">Export Login History CSV</a>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:1.5rem;">
+          <form method="GET" action="{{ url_for('admin.login_history') }}" class="admin-filter-bar">
+            <div style="flex:1;min-width:210px;">
+              <label for="loginSearch" class="form-label" style="font-size:0.8rem;">Search Name or Email</label>
+              <input type="search" id="loginSearch" name="q" value="{{ search_query }}" class="form-control" placeholder="Search user..." />
+            </div>
+
+            <div style="min-width:150px;">
+              <label for="roleFilter" class="form-label" style="font-size:0.8rem;">Account Role</label>
+              <select id="roleFilter" name="role" class="form-control">
+                <option value="all" {% if selected_role == 'all' %}selected{% endif %}>All Roles</option>
+                <option value="student" {% if selected_role == 'student' %}selected{% endif %}>Students</option>
+                <option value="admin" {% if selected_role == 'admin' %}selected{% endif %}>Admins</option>
+              </select>
+            </div>
+
+            <div style="min-width:160px;">
+              <label for="rangeFilter" class="form-label" style="font-size:0.8rem;">Time Range (UTC)</label>
+              <select id="rangeFilter" name="range" class="form-control">
+                <option value="all" {% if selected_range == 'all' %}selected{% endif %}>All Time</option>
+                <option value="today" {% if selected_range == 'today' %}selected{% endif %}>Today (UTC)</option>
+                <option value="7d" {% if selected_range == '7d' %}selected{% endif %}>Last 7 Days</option>
+                <option value="30d" {% if selected_range == '30d' %}selected{% endif %}>Last 30 Days</option>
+              </select>
+            </div>
+
+            <div style="display:flex;gap:0.5rem;align-items:flex-end;">
+              <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+              <a href="{{ url_for('admin.login_history') }}" class="btn btn-secondary btn-sm">Reset</a>
+            </div>
+          </form>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:1.5rem;">
+          <h2 style="margin:0 0 1rem;font-size:1.18rem;">Login Totals by User</h2>
+          {% if user_summaries %}
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Student Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Total Successful Logins</th>
+                    <th>Last Login (UTC)</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for u in user_summaries %}
+                    <tr>
+                      <td>
+                        <a href="{{ url_for('admin.student_detail', user_id=u.id) }}" class="admin-link">
+                          <strong>{{ u.full_name }}</strong>
+                        </a>
+                      </td>
+                      <td>{{ u.email }}</td>
+                      <td>
+                        <span class="badge {{ 'badge-admin' if u.role == 'admin' else 'badge-intermediate' }}">
+                          {{ u.role | capitalize }}
+                        </span>
+                      </td>
+                      <td><strong>{{ u.total_logins }}</strong></td>
+                      <td>{{ u.last_login_at | format_utc }}</td>
+                      <td>
+                        {% if u.is_active %}
+                          <span class="badge badge-active"><span class="status-dot active"></span>Active</span>
+                        {% else %}
+                          <span class="badge badge-offline"><span class="status-dot"></span>Offline</span>
+                        {% endif %}
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p style="color:var(--text-muted);margin:0;">No users match your filter.</p>
+          {% endif %}
+        </div>
+
+        <div class="glass-card">
+          <h2 style="margin:0 0 1rem;font-size:1.18rem;">Individual Login Records</h2>
+          {% if login_records %}
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Student Name</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Login Date &amp; Time (UTC)</th>
+                    <th>IP Address</th>
+                    <th>Client</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for log in login_records %}
+                    <tr>
+                      <td>{{ log.id }}</td>
+                      <td>
+                        <a href="{{ url_for('admin.student_detail', user_id=log.user_id) }}" class="admin-link">
+                          <strong>{{ log.full_name }}</strong>
+                        </a>
+                      </td>
+                      <td>{{ log.email }}</td>
+                      <td>
+                        <span class="badge {{ 'badge-admin' if log.role == 'admin' else 'badge-intermediate' }}">
+                          {{ log.role | capitalize }}
+                        </span>
+                      </td>
+                      <td>{{ log.login_at | format_utc }}</td>
+                      <td><code>{{ log.ip_address or '—' }}</code></td>
+                      <td class="admin-cell-sub" style="max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ log.user_agent }}">
+                        {{ log.user_agent or '—' }}
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p style="color:var(--text-muted);margin:0;">No individual login records match the selected filters.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

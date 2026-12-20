@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}Sign Up – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section">
+  <div class="container" style="max-width:520px;">
+    <div class="glass-card">
+      <span class="section-kicker">Start Learning Smartly</span>
+      <h1 style="margin:0 0 0.45rem;font-size:1.85rem;">Create Student Account</h1>
+      <p style="margin:0 0 1.4rem;color:var(--text-secondary);">Register to save course progress, earn streaks, and track your quiz performance.</p>
+
+      <form method="POST" action="{{ url_for('auth.register') }}" id="registerForm">
+        <div class="form-group">
+          <label for="fullName" class="form-label">Full Name</label>
+          <input type="text" id="fullName" name="full_name" value="{{ form_data.full_name }}" class="form-control" required minlength="2" placeholder="e.g. Priya Verma" />
+        </div>
+
+        <div class="form-group">
+          <label for="regEmail" class="form-label">Email Address</label>
+          <input type="email" id="regEmail" name="email" value="{{ form_data.email }}" class="form-control" required placeholder="priya@example.com" />
+        </div>
+
+        <div class="form-group">
+          <label for="prefLang" class="form-label">Preferred Programming Language</label>
+          <select id="prefLang" name="preferred_language" class="form-control">
+            {% for lang in ['Python', 'JavaScript', 'HTML & CSS', 'Java', 'C', 'C++'] %}
+              <option value="{{ lang }}" {% if form_data.preferred_language == lang %}selected{% endif %}>{{ lang }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label for="regPassword" class="form-label">Password</label>
+          <input type="password" id="regPassword" name="password" class="form-control" required minlength="8" placeholder="At least 8 characters (letters + numbers)" />
+          <small id="passwordHint" style="color:var(--text-muted);font-size:0.8rem;">Must be 8+ characters and contain at least one letter and one number.</small>
+        </div>
+
+        <div class="form-group">
+          <label for="confirmPassword" class="form-label">Confirm Password</label>
+          <input type="password" id="confirmPassword" name="confirm_password" class="form-control" required minlength="8" placeholder="Re-enter password" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:0.5rem;">Create Account</button>
+      </form>
+
+      <p style="text-align:center;margin:1.25rem 0 0;color:var(--text-secondary);font-size:0.92rem;">
+        Already registered? <a href="{{ url_for('auth.login') }}" style="color:#c4b5fd;font-weight:600;">Sign In</a>
+      </p>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+
+{% block title %}Students &amp; Progress – Admin Dashboard{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="admin-layout">
+      {% include "admin/_sidebar.html" %}
+
+      <div class="admin-main">
+        <div class="admin-header-row">
+          <div>
+            <span class="section-kicker">Student Progress</span>
+            <h1 style="margin:0;font-size:clamp(1.6rem,3vw,2.15rem);">Students &amp; Course Progress</h1>
+            <p style="margin:0.3rem 0 0;color:var(--text-secondary);">
+              Showing {{ students | length }} student(s) calculated from live enrollments and lesson completions.
+            </p>
+          </div>
+          <div style="display:flex;gap:0.6rem;flex-wrap:wrap;">
+            <a href="{{ url_for('admin.export_students_csv') }}" class="btn btn-secondary btn-sm">Students CSV</a>
+            <a href="{{ url_for('admin.export_progress_csv') }}" class="btn btn-primary btn-sm">Progress CSV</a>
+          </div>
+        </div>
+
+        <div class="glass-card" style="margin-bottom:1.5rem;">
+          <form method="GET" action="{{ url_for('admin.students') }}" class="admin-filter-bar">
+            <div style="flex:1;min-width:210px;">
+              <label for="studentSearch" class="form-label" style="font-size:0.8rem;">Search Name or Email</label>
+              <input type="search" id="studentSearch" name="q" value="{{ search_query }}" class="form-control" placeholder="Search students..." />
+            </div>
+
+            <div style="min-width:170px;">
+              <label for="statusFilter" class="form-label" style="font-size:0.8rem;">Progress / Activity</label>
+              <select id="statusFilter" name="status" class="form-control">
+                <option value="all" {% if selected_status == 'all' %}selected{% endif %}>All Students</option>
+                <option value="active" {% if selected_status == 'active' %}selected{% endif %}>Active (15m)</option>
+                <option value="in_progress" {% if selected_status == 'in_progress' %}selected{% endif %}>In Progress</option>
+                <option value="completed" {% if selected_status == 'completed' %}selected{% endif %}>100% Completed</option>
+                <option value="not_started" {% if selected_status == 'not_started' %}selected{% endif %}>Not Started</option>
+              </select>
+            </div>
+
+            <div style="min-width:190px;">
+              <label for="courseFilter" class="form-label" style="font-size:0.8rem;">Enrolled Course</label>
+              <select id="courseFilter" name="course" class="form-control">
+                <option value="">All Courses</option>
+                {% for c in courses %}
+                  <option value="{{ c.slug }}" {% if selected_course == c.slug %}selected{% endif %}>{{ c.title }}</option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div style="display:flex;gap:0.5rem;align-items:flex-end;">
+              <button type="submit" class="btn btn-primary btn-sm">Apply</button>
+              <a href="{{ url_for('admin.students') }}" class="btn btn-secondary btn-sm">Reset</a>
+            </div>
+          </form>
+        </div>
+
+        <div class="glass-card">
+          {% if students %}
+            <div class="admin-table-wrap">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th>Student</th>
+                    <th>Enrolled Courses</th>
+                    <th>Completed</th>
+                    <th>Total</th>
+                    <th>Remaining</th>
+                    <th>Completion</th>
+                    <th>Last Completed Lesson</th>
+                    <th>Last Progress Update</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for s in students %}
+                    <tr>
+                      <td>
+                        <div style="display:flex;align-items:center;gap:0.45rem;">
+                          <a href="{{ url_for('admin.student_detail', user_id=s.id) }}" class="admin-link">
+                            <strong>{{ s.full_name }}</strong>
+                          </a>
+                          {% if s.is_active %}
+                            <span class="badge badge-active" title="Active within last 15 minutes">Active</span>
+                          {% endif %}
+                        </div>
+                        <div class="admin-cell-sub">{{ s.email }}</div>
+                      </td>
+                      <td>
+                        {% if s.enrolled_courses %}
+                          <div style="display:flex;flex-wrap:wrap;gap:0.3rem;max-width:220px;">
+                            {% for ec in s.enrolled_courses %}
+                              <span class="badge badge-intermediate">{{ ec.course_language }} ({{ ec.completion_pct }}%)</span>
+                            {% endfor %}
+                          </div>
+                        {% else %}
+                          <span class="admin-cell-sub">None</span>
+                        {% endif %}
+                      </td>
+                      <td><strong>{{ s.completed_lessons }}</strong></td>
+                      <td>{{ s.total_lessons }}</td>
+                      <td>{{ s.remaining_lessons }}</td>
+                      <td style="min-width:135px;">
+                        <div class="admin-progress-cell">
+                          <div class="progress-track">
+                            <div class="progress-fill" style="width: {{ s.completion_pct }}%;"></div>
+                          </div>
+                          <span>{{ s.completion_pct }}%</span>
+                        </div>
+                      </td>
+                      <td>
+                        {% if s.last_completed_lesson %}
+                          <span style="font-size:0.86rem;">{{ s.last_completed_lesson }}</span>
+                          {% if s.last_completed_course %}
+                            <div class="admin-cell-sub">{{ s.last_completed_course }}</div>
+                          {% endif %}
+                        {% else %}
+                          <span class="admin-cell-sub">None yet</span>
+                        {% endif %}
+                      </td>
+                      <td>{{ s.last_progress_update or '—' }}</td>
+                      <td>
+                        <a href="{{ url_for('admin.student_detail', user_id=s.id) }}" class="btn btn-secondary btn-sm">Details</a>
+                      </td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p style="color:var(--text-muted);margin:0;">No students match the selected filters.</p>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}

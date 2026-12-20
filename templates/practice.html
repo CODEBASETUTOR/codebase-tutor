@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}Interactive Code Editor – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:1rem;margin-bottom:1.25rem;">
+      <div>
+        <span class="section-kicker">Coding Playground</span>
+        <h1 style="margin:0;font-size:clamp(1.6rem,3vw,2.25rem);">Interactive Code Editor</h1>
+        <p style="margin:0.35rem 0 0;color:var(--text-secondary);">Active Workspace: <strong>{{ starter_title }}</strong></p>
+      </div>
+      <div id="executionModeBadge" class="badge badge-live">Live Execution</div>
+    </div>
+
+    <div class="glass-card" style="padding:1.25rem;">
+      <div class="playground-toolbar">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.75rem;">
+          <label for="languageSelect" style="font-size:0.9rem;font-weight:600;color:var(--text-secondary);">Language:</label>
+          <select id="languageSelect" class="form-control" style="width:auto;padding:0.48rem 0.9rem;">
+            <option value="python" {% if selected_lang == 'python' %}selected{% endif %}>Python 3 (Live Backend Sandbox)</option>
+            <option value="javascript" {% if selected_lang == 'javascript' %}selected{% endif %}>JavaScript (Live Browser Sandbox)</option>
+            <option value="html" {% if selected_lang == 'html' %}selected{% endif %}>HTML &amp; CSS (Live Preview)</option>
+            <option value="java" {% if selected_lang == 'java' %}selected{% endif %}>Java (Simulated Output)</option>
+            <option value="c" {% if selected_lang == 'c' %}selected{% endif %}>C (Simulated Output)</option>
+            <option value="cpp" {% if selected_lang == 'cpp' %}selected{% endif %}>C++ (Simulated Output)</option>
+          </select>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
+          <button type="button" id="resetCodeBtn" class="btn btn-secondary btn-sm">Reset Code</button>
+          <button type="button" id="clearConsoleBtn" class="btn btn-secondary btn-sm">Clear Output</button>
+          <button type="button" id="runCodeBtn" class="btn btn-primary btn-sm">&#9654; Run Code</button>
+        </div>
+      </div>
+
+      <div id="simulatedNotice" class="alert alert-warning" style="display:none;margin-bottom:1rem;font-size:0.86rem;">
+        <span>
+          <strong>Simulated Mode:</strong> No local C/C++/Java compiler runner is attached to the web sandbox, so output below is simulated from your print statements (<code>printf</code> / <code>std::cout</code> / <code>System.out.println</code>). Switch to <strong>Python</strong>, <strong>JavaScript</strong>, or <strong>HTML &amp; CSS</strong> for real live execution.
+        </span>
+      </div>
+
+      <div class="playground-shell">
+        <div class="editor-container" id="editorWrapper">
+          <textarea id="fallbackEditor" class="fallback-editor" spellcheck="false" aria-label="Code editor"></textarea>
+        </div>
+
+        <div class="console-panel">
+          <div class="console-header">
+            <span id="outputPanelTitle">Console Output</span>
+            <span id="execMeta" style="font-size:0.78rem;color:var(--text-muted);">Ready</span>
+          </div>
+          <pre id="consoleOutput" class="console-output">Click "Run Code" to execute your program...</pre>
+          <iframe id="htmlPreviewFrame" class="html-preview-frame" sandbox="allow-scripts" style="display:none;" title="HTML and CSS live preview"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script id="starterCodeData" type="application/json">{{ starter_code | tojson }}</script>
+<script id="initialLangData" type="application/json">{{ selected_lang | tojson }}</script>
+{% endblock %}
+
+{% block scripts %}
+  <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>
+  <script src="{{ url_for('static', filename='js/playground.js') }}"></script>
+{% endblock %}

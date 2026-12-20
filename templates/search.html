@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}Search Results – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="glass-card" style="margin-bottom:2rem;">
+      <h1 style="margin:0 0 0.75rem;font-size:1.75rem;">Search CodeBase Tutor</h1>
+      <form method="GET" action="{{ url_for('main.search') }}" style="display:flex;gap:0.75rem;flex-wrap:wrap;">
+        <input type="search" name="q" value="{{ query }}" class="form-control" style="flex:1;min-width:220px;" placeholder="Search Python, Loops, Arrays, OOP, HTML..." />
+        <button type="submit" class="btn btn-primary">Search</button>
+      </form>
+      {% if query %}
+        <p style="margin:0.85rem 0 0;color:var(--text-secondary);">Found <strong>{{ total_matches }}</strong> result(s) for "<strong>{{ query }}</strong>".</p>
+      {% endif %}
+    </div>
+
+    {% if query and total_matches == 0 %}
+      <div class="glass-card" style="text-align:center;padding:3rem;">
+        <h2>No matches found</h2>
+        <p style="color:var(--text-secondary);">Try searching for keywords like <code>Python</code>, <code>Loops</code>, <code>JavaScript</code>, or <code>Arrays</code>.</p>
+      </div>
+    {% endif %}
+
+    {% if results.courses %}
+      <h2 style="margin-bottom:1rem;">Courses</h2>
+      <div class="grid-3" style="margin-bottom:2rem;">
+        {% for c in results.courses %}
+          <a href="{{ url_for('main.course_detail', slug=c.slug) }}" class="glass-card glass-card-hover">
+            <span class="badge badge-beginner" style="margin-bottom:0.5rem;">{{ c.level }}</span>
+            <h3 style="margin:0 0 0.4rem;">{{ c.title }}</h3>
+            <p style="margin:0;color:var(--text-secondary);font-size:0.9rem;">{{ c.description }}</p>
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if results.lessons %}
+      <h2 style="margin-bottom:1rem;">Lessons</h2>
+      <div class="grid-2" style="margin-bottom:2rem;">
+        {% for l in results.lessons %}
+          <a href="{{ url_for('main.course_detail', slug=l.course_slug, lesson_slug=l.lesson_slug) }}" class="glass-card glass-card-hover">
+            <span class="badge badge-intermediate" style="margin-bottom:0.5rem;">{{ l.course_title }}</span>
+            <h3 style="margin:0 0 0.4rem;">{{ l.title }}</h3>
+            <p style="margin:0;color:var(--text-secondary);font-size:0.9rem;">{{ l.summary }}</p>
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if results.tutorials %}
+      <h2 style="margin-bottom:1rem;">Tutorials</h2>
+      <div class="grid-3" style="margin-bottom:2rem;">
+        {% for t in results.tutorials %}
+          <a href="{{ url_for('main.tutorial_detail', slug=t.slug) }}" class="glass-card glass-card-hover">
+            <span class="badge badge-intermediate" style="margin-bottom:0.5rem;">{{ t.category }}</span>
+            <h3 style="margin:0 0 0.4rem;">{{ t.title }}</h3>
+            <p style="margin:0;color:var(--text-secondary);font-size:0.9rem;">{{ t.summary }}</p>
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if results.quizzes %}
+      <h2 style="margin-bottom:1rem;">Quizzes</h2>
+      <div class="grid-3">
+        {% for qz in results.quizzes %}
+          <a href="{{ url_for('main.quiz_detail', slug=qz.slug) }}" class="glass-card glass-card-hover">
+            <span class="badge badge-live" style="margin-bottom:0.5rem;">{{ qz.category }}</span>
+            <h3 style="margin:0 0 0.4rem;">{{ qz.title }}</h3>
+            <p style="margin:0;color:var(--text-secondary);font-size:0.9rem;">{{ qz.description }}</p>
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% from "_macros.html" import course_icon %}
+
+{% block title %}{{ course.title }} – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div style="margin-bottom:1.25rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;">
+      <a href="{{ url_for('main.courses') }}" class="btn btn-secondary btn-sm">&larr; Back to Courses</a>
+      {% if related_quiz %}
+        <a href="{{ url_for('main.quiz_detail', slug=related_quiz.slug) }}" class="btn btn-primary btn-sm">Take {{ course.language }} Quiz &rarr;</a>
+      {% endif %}
+    </div>
+
+    <div class="learning-layout">
+      <aside class="glass-card">
+        <div style="display:flex;align-items:center;gap:0.85rem;margin-bottom:1rem;">
+          {{ course_icon(course.icon_key, course.accent_color) }}
+          <div>
+            <h2 style="margin:0;font-size:1.18rem;">{{ course.title }}</h2>
+            <span class="badge {{ 'badge-beginner' if course.level == 'Beginner' else 'badge-intermediate' }}" style="margin-top:0.35rem;">{{ course.level }}</span>
+          </div>
+        </div>
+
+        <div class="course-meta">
+          <span id="courseProgressLabel">{{ completed_count }}/{{ total_lessons }} Lessons Done</span>
+          <span id="courseProgressPct">{{ progress_pct }}%</span>
+        </div>
+        <div class="progress-track">
+          <div id="courseProgressBar" class="progress-fill" style="width: {{ progress_pct }}%;"></div>
+        </div>
+
+        {% if not current_user %}
+          <div class="alert alert-info" style="margin-top:1rem;font-size:0.84rem;padding:0.65rem 0.8rem;">
+            <span><a href="{{ url_for('auth.login', next=request.path) }}" style="text-decoration:underline;font-weight:600;">Sign in</a> to save your lesson progress &amp; streak.</span>
+          </div>
+        {% endif %}
+
+        <div class="syllabus-list">
+          {% for lesson in lessons %}
+            {% set is_done = lesson.id in completed_lesson_ids %}
+            <a href="{{ url_for('main.course_detail', slug=course.slug, lesson_slug=lesson.slug) }}"
+               class="syllabus-item {% if lesson.id == active_lesson.id %}active{% endif %} {% if is_done %}done{% endif %}"
+               data-lesson-nav="{{ lesson.id }}">
+              <span style="display:flex;align-items:center;gap:0.65rem;">
+                <span class="lesson-status-dot">{{ '✓' if is_done else loop.index }}</span>
+                <span>{{ lesson.title }}</span>
+              </span>
+              <span style="font-size:0.78rem;color:var(--text-muted);">{{ lesson.duration_minutes }}m</span>
+            </a>
+          {% endfor %}
+        </div>
+      </aside>
+
+      <article class="glass-card">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.85rem;padding-bottom:1rem;border-bottom:1px solid rgba(255,255,255,0.1);">
+          <div>
+            <span style="font-size:0.82rem;color:#c4b5fd;font-weight:600;">Lesson {{ active_lesson.lesson_order }} of {{ total_lessons }} &bull; {{ active_lesson.duration_minutes }} min read</span>
+            <h1 style="margin:0.25rem 0 0;font-size:1.75rem;">{{ active_lesson.title }}</h1>
+          </div>
+
+          {% set active_done = active_lesson.id in completed_lesson_ids %}
+          <button type="button"
+                  id="toggleCompleteBtn"
+                  data-lesson-id="{{ active_lesson.id }}"
+                  data-authenticated="{{ 'true' if current_user else 'false' }}"
+                  class="btn {{ 'btn-success' if active_done else 'btn-primary' }}">
+            {{ '✓ Completed' if active_done else 'Mark as Completed' }}
+          </button>
+        </div>
+
+        <p style="font-size:1.05rem;color:var(--text-secondary);margin-top:1rem;">{{ active_lesson.summary }}</p>
+
+        <div class="prose-content">
+          {{ active_lesson.content_html | safe }}
+        </div>
+
+        <div style="margin-top:1.75rem;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.6rem;">
+            <h3 style="margin:0;color:#ddd6fe;">Interactive Code Example</h3>
+            <a href="{{ url_for('main.practice', lesson_id=active_lesson.id) }}" class="btn btn-primary btn-sm">
+              Try in Playground &rarr;
+            </a>
+          </div>
+          <pre><code>{{ active_lesson.code_sample }}</code></pre>
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;margin-top:2rem;padding-top:1.25rem;border-top:1px solid rgba(255,255,255,0.1);">
+          {% if prev_lesson %}
+            <a href="{{ url_for('main.course_detail', slug=course.slug, lesson_slug=prev_lesson.slug) }}" class="btn btn-secondary">
+              &larr; {{ prev_lesson.title }}
+            </a>
+          {% else %}
+            <span></span>
+          {% endif %}
+
+          {% if next_lesson %}
+            <a href="{{ url_for('main.course_detail', slug=course.slug, lesson_slug=next_lesson.slug) }}" class="btn btn-primary">
+              Next: {{ next_lesson.title }} &rarr;
+            </a>
+          {% elif related_quiz %}
+            <a href="{{ url_for('main.quiz_detail', slug=related_quiz.slug) }}" class="btn btn-primary">
+              Complete Course Quiz &rarr;
+            </a>
+          {% endif %}
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+{% endblock %}

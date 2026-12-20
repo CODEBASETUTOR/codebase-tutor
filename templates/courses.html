@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import course_icon %}
+
+{% block title %}Courses – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div class="page-hero" style="margin-bottom:2rem;">
+      <span class="section-kicker">Structured Learning Paths</span>
+      <h1>Explore Programming Courses</h1>
+      <p>Choose a language track, track your lesson completion in SQLite, and practice in our live playground.</p>
+    </div>
+
+    <form method="GET" action="{{ url_for('main.courses') }}" class="glass-card" style="padding:1.1rem 1.3rem;margin-bottom:2rem;display:flex;flex-wrap:wrap;gap:0.85rem;align-items:center;justify-content:space-between;">
+      <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+        <a href="{{ url_for('main.courses', q=search_query) }}" class="btn btn-sm {{ 'btn-primary' if not selected_level else 'btn-secondary' }}">All Levels</a>
+        <a href="{{ url_for('main.courses', level='Beginner', q=search_query) }}" class="btn btn-sm {{ 'btn-primary' if selected_level == 'Beginner' else 'btn-secondary' }}">Beginner</a>
+        <a href="{{ url_for('main.courses', level='Intermediate', q=search_query) }}" class="btn btn-sm {{ 'btn-primary' if selected_level == 'Intermediate' else 'btn-secondary' }}">Intermediate</a>
+      </div>
+
+      <div style="display:flex;gap:0.5rem;flex:1;max-width:340px;">
+        <input type="hidden" name="level" value="{{ selected_level }}" />
+        <input type="search" name="q" value="{{ search_query }}" class="form-control" placeholder="Filter courses (e.g. Python, Java)..." style="padding:0.5rem 0.85rem;" />
+        <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+      </div>
+    </form>
+
+    {% if courses %}
+      <div class="grid-3">
+        {% for course in courses %}
+          <article class="glass-card glass-card-hover course-card">
+            <div>
+              <div class="course-card-top">
+                {{ course_icon(course.icon_key, course.accent_color) }}
+                <span class="badge {{ 'badge-beginner' if course.level == 'Beginner' else 'badge-intermediate' }}">{{ course.level }}</span>
+              </div>
+              <h3>{{ course.title }}</h3>
+              <p>{{ course.description }}</p>
+            </div>
+
+            <div>
+              <div class="course-meta">
+                <span>{{ course.total_lessons }} Lessons</span>
+                <span>{{ course.completed_lessons }}/{{ course.total_lessons }} ({{ course.progress_pct }}%)</span>
+              </div>
+              <div class="progress-track" style="margin-bottom:1.1rem;">
+                <div class="progress-fill" style="width: {{ course.progress_pct }}%;"></div>
+              </div>
+              <a href="{{ url_for('main.course_detail', slug=course.slug) }}" class="btn btn-primary" style="width:100%;">
+                {{ 'Continue Learning' if course.progress_pct > 0 else 'Start Learning' }}
+              </a>
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="glass-card" style="text-align:center;padding:3rem;">
+        <h3>No courses matched "{{ search_query }}"</h3>
+        <p style="color:var(--text-secondary);margin-bottom:1.25rem;">Try clearing your filters to view all 6 programming courses.</p>
+        <a href="{{ url_for('main.courses') }}" class="btn btn-primary">Show All Courses</a>
+      </div>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

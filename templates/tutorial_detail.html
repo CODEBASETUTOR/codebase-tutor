@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tutorial.title }} – Tutorials – CodeBase Tutor{% endblock %}
+
+{% block content %}
+<section class="section-sm">
+  <div class="container">
+    <div style="margin-bottom:1.25rem;">
+      <a href="{{ url_for('main.tutorials') }}" class="btn btn-secondary btn-sm">&larr; All Tutorials</a>
+    </div>
+
+    <div class="learning-layout">
+      <aside class="glass-card">
+        <h2 style="margin:0 0 0.25rem;font-size:1.1rem;">Tutorial Roadmap</h2>
+        <p style="margin:0 0 0.75rem;font-size:0.85rem;color:var(--text-muted);">9 Essential Concepts</p>
+        <div class="syllabus-list">
+          {% for item in all_tutorials %}
+            <a href="{{ url_for('main.tutorial_detail', slug=item.slug) }}"
+               class="syllabus-item {% if item.slug == tutorial.slug %}active{% endif %}">
+              <span style="display:flex;align-items:center;gap:0.6rem;">
+                <span class="lesson-status-dot">{{ item.display_order }}</span>
+                <span>{{ item.title }}</span>
+              </span>
+            </a>
+          {% endfor %}
+        </div>
+      </aside>
+
+      <article class="glass-card">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.6rem;margin-bottom:0.65rem;">
+          <span class="badge badge-intermediate">{{ tutorial.category }}</span>
+          <span class="badge {{ 'badge-beginner' if tutorial.difficulty == 'Beginner' else 'badge-intermediate' }}">{{ tutorial.difficulty }}</span>
+          <span style="font-size:0.85rem;color:var(--text-muted);">{{ tutorial.read_minutes }} min read</span>
+        </div>
+
+        <h1 style="margin:0 0 0.65rem;font-size:1.9rem;">{{ tutorial.title }}</h1>
+        <p style="color:var(--text-secondary);font-size:1.05rem;">{{ tutorial.summary }}</p>
+
+        <div class="prose-content">
+          {{ tutorial.content_html | safe }}
+        </div>
+
+        <div style="margin-top:1.75rem;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.6rem;">
+            <h3 style="margin:0;color:#ddd6fe;">Code Example</h3>
+            <a href="{{ url_for('main.practice', tutorial_id=tutorial.id) }}" class="btn btn-primary btn-sm">Run in Playground &rarr;</a>
+          </div>
+          <pre><code>{{ tutorial.code_example }}</code></pre>
+        </div>
+
+        <div style="margin-top:2rem;padding-top:1.5rem;border-top:1px solid rgba(255,255,255,0.1);">
+          <h3 style="margin:0 0 1rem;color:#ddd6fe;">Quick Practice Questions</h3>
+          {% for pq in practice_questions %}
+            {% set q_idx = loop.index0 %}
+            <div class="glass-card" style="padding:1.15rem;margin-bottom:1rem;background:rgba(7,11,25,0.55);" data-practice-question="{{ q_idx }}" data-answer="{{ pq.answer_index }}">
+              <p style="margin:0 0 0.75rem;font-weight:600;">Q{{ loop.index }}. {{ pq.question }}</p>
+              <div style="display:grid;gap:0.45rem;">
+                {% for opt in pq.options %}
+                  <button type="button"
+                          class="quiz-option practice-opt-btn"
+                          data-opt-index="{{ loop.index0 }}"
+                          style="text-align:left;color:var(--text-primary);font-family:inherit;font-size:0.92rem;">
+                    <span>{{ opt }}</span>
+                  </button>
+                {% endfor %}
+              </div>
+              <div class="practice-feedback" style="display:none;margin-top:0.65rem;font-size:0.88rem;" data-explanation="{{ pq.explanation }}"></div>
+            </div>
+          {% endfor %}
+        </div>
+
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:1rem;margin-top:1.75rem;">
+          {% if prev_tutorial %}
+            <a href="{{ url_for('main.tutorial_detail', slug=prev_tutorial.slug) }}" class="btn btn-secondary">&larr; {{ prev_tutorial.title }}</a>
+          {% else %}
+            <span></span>
+          {% endif %}
+          {% if next_tutorial %}
+            <a href="{{ url_for('main.tutorial_detail', slug=next_tutorial.slug) }}" class="btn btn-primary">Next: {{ next_tutorial.title }} &rarr;</a>
+          {% endif %}
+        </div>
+      </article>
+    </div>
+  </div>
+</section>
+{% endblock %}
