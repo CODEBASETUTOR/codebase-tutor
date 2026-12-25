@@ -173,6 +173,42 @@ class CodeBaseTutorTestCase(unittest.TestCase):
         self.assertEqual(ok_resp.status_code, 200)
         self.assertIn(b"Your message has been received and saved!", ok_resp.data)
 
+    def test_contact_form_email_forwarding(self) -> None:
+        """Verify contact form forwards submissions to 3mrakesh29@gmail.com when SMTP is configured."""
+        smtp_env = {
+            "SMTP_HOST": "smtp.example.com",
+            "SMTP_PORT": "587",
+            "SMTP_USER": "sender@example.com",
+            "SMTP_PASSWORD": "secret",
+            "SMTP_FROM": "sender@example.com",
+        }
+        with patch.dict(os.environ, smtp_env, clear=False), patch(
+            "routes.main.smtplib.SMTP"
+        ) as mock_smtp:
+            mock_server = MagicMock()
+            mock_smtp.return_value.__enter__.return_value = mock_server
+
+            resp = self.client.post(
+                "/contact",
+                data={
+                    "name": "Kiran Rao",
+                    "email": "kiran@example.com",
+                    "subject": "Python Help",
+                    "message": "I need help understanding loops in Python.",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b"Your message has been received and saved!", resp.data)
+            mock_server.starttls.assert_called_once()
+            mock_server.login.assert_called_once_with("sender@example.com", "secret")
+            mock_server.send_message.assert_called_once()
+            sent_msg = mock_server.send_message.call_args[0][0]
+            self.assertEqual(sent_msg["To"], "3mrakesh29@gmail.com")
+            self.assertEqual(sent_msg["Reply-To"], "kiran@example.com")
+            self.assertEqual(sent_msg["Subject"], "[CodeBase Support] Python Help")
+            self.assertIn("I need help understanding loops in Python.", sent_msg.get_body(("plain",)).get_content())
+
     def test_api_search(self) -> None:
         """Verify JSON quick-search endpoint returns relevant items."""
         resp = self.client.get("/api/search?q=loops")

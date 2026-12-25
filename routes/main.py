@@ -6,13 +6,18 @@ Tutorials, Quizzes, About Us, Contact, and Global Search.
 
 from __future__ import annotations
 
+import html
 import json
+import os
 import re
+import smtplib
 from datetime import datetime
+from email.message import EmailMessage
 
 from flask import (
     Blueprint,
     abort,
+    current_app,
     flash,
     g,
     redirect,
@@ -353,6 +358,107 @@ def about():
     return render_template("about.html")
 
 
+DEFAULT_CONTACT_EMAIL = "3mrakesh29@gmail.com"
+
+
+def _send_contact_email(
+    name: str,
+    sender_email: str,
+    subject: str,
+    message: str,
+    created_at: str,
+) -> bool:
+    """Forward a Contact Us form submission to the support inbox via SMTP."""
+    host = os.environ.get("SMTP_HOST", "").strip()
+    if not host:
+        current_app.logger.warning(
+            "Contact form message saved to SQLite, but SMTP_HOST is not configured so no email alert was sent."
+        )
+        return False
+
+    try:
+        port = int(os.environ.get("SMTP_PORT", "587"))
+    except ValueError:
+        port = 587
+
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "")
+    from_addr = (
+        os.environ.get("SMTP_FROM", "").strip()
+        or smtp_user
+        or "noreply@codebasetutor.edu"
+    )
+    recipient = (
+        os.environ.get("CONTACT_NOTIFICATION_EMAIL", DEFAULT_CONTACT_EMAIL).strip()
+        or DEFAULT_CONTACT_EMAIL
+    )
+    use_ssl = os.environ.get("SMTP_USE_SSL", "").lower() in ("1", "true", "yes")
+    use_tls = os.environ.get("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes")
+
+    clean_name = name.replace("\r", " ").replace("\n", " ").strip()
+    clean_email = sender_email.replace("\r", "").replace("\n", "").strip()
+    clean_subject = subject.replace("\r", " ").replace("\n", " ").strip()
+
+    msg = EmailMessage()
+    msg["Subject"] = f"[CodeBase Support] {clean_subject}"
+    msg["From"] = from_addr
+    msg["To"] = recipient
+    msg["Reply-To"] = clean_email
+
+    plain_body = (
+        "New support message from CodeBase Tutor Contact Us page:\n\n"
+        f"Name: {clean_name}\n"
+        f"Email: {clean_email}\n"
+        f"Subject: {clean_subject}\n"
+        f"Submitted: {created_at}\n\n"
+        "Message:\n"
+        f"{message}\n"
+    )
+    msg.set_content(plain_body)
+
+    escaped_message = html.escape(message).replace("\n", "<br>")
+    msg.add_alternative(
+        f"""
+        <html>
+          <body style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.6;">
+            <div style="max-width:600px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:10px;">
+              <h2 style="margin:0 0 12px;color:#6d28d9;">New CodeBase Support Message</h2>
+              <p style="margin:0 0 6px;"><strong>Name:</strong> {html.escape(clean_name)}</p>
+              <p style="margin:0 0 6px;"><strong>Email:</strong> <a href="mailto:{html.escape(clean_email)}">{html.escape(clean_email)}</a></p>
+              <p style="margin:0 0 6px;"><strong>Subject:</strong> {html.escape(clean_subject)}</p>
+              <p style="margin:0 0 16px;"><strong>Submitted:</strong> {html.escape(created_at)}</p>
+              <div style="padding:14px;background:#f9fafb;border-left:4px solid #7c3aed;border-radius:4px;">
+                {escaped_message}
+              </div>
+              <p style="margin:16px 0 0;font-size:12px;color:#6b7280;">
+                Tip: Reply directly to this email to respond to {html.escape(clean_name)}.
+              </p>
+            </div>
+          </body>
+        </html>
+        """,
+        subtype="html",
+    )
+
+    try:
+        if use_ssl:
+            with smtplib.SMTP_SSL(host, port, timeout=10) as server:
+                if smtp_user and smtp_password:
+                    server.login(smtp_user, smtp_password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=10) as server:
+                if use_tls:
+                    server.starttls()
+                if smtp_user and smtp_password:
+                    server.login(smtp_user, smtp_password)
+                server.send_message(msg)
+        return True
+    except Exception:
+        current_app.logger.exception("Failed to forward contact form email via SMTP.")
+        return False
+
+
 @main_bp.route("/contact", methods=["GET", "POST"])
 def contact():
     """Render and validate the Contact Us page, storing submissions in SQLite."""
@@ -398,9 +504,10 @@ def contact():
                 (name, email, subject, message, now_str),
             )
             db.commit()
+            _send_contact_email(name, email, subject, message, now_str)
             submitted_success = True
             form_data = {"name": "", "email": "", "subject": "", "message": ""}
-            flash("Thank you! Your message has been sent to the CodeBase Tutor team.", "success")
+            flash("Thank you! Your message has been sent to CodeBase Support.", "success")
 
     return render_template(
         "contact.html",
