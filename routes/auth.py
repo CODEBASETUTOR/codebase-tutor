@@ -6,9 +6,13 @@ Uses Werkzeug password hashing and Flask signed session cookies.
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 import smtplib
+import urllib.error
+import urllib.request
+import uuid
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from functools import wraps
@@ -191,13 +195,97 @@ def login():
     return render_template("login.html", email_val=email_val, next_url=next_url)
 
 
+DEFAULT_RESEND_FROM = "CodeBase Support <onboarding@resend.dev>"
+
+
 def _is_smtp_configured() -> bool:
-    """Return True when SMTP email settings are configured in environment variables."""
-    return bool(os.environ.get("SMTP_HOST", "").strip())
+    """Return True when Resend HTTPS API or SMTP email delivery is configured."""
+    return bool(
+        os.environ.get("RESEND_API_KEY", "").strip()
+        or os.environ.get("SMTP_HOST", "").strip()
+    )
+
+
+def _send_otp_via_resend(
+    api_key: str,
+    recipient_email: str,
+    subject: str,
+    plain_body: str,
+    html_body: str,
+) -> bool:
+    """Send a password reset OTP email via the Resend HTTPS REST API (port 443)."""
+    from_addr = (
+        os.environ.get("RESEND_FROM", DEFAULT_RESEND_FROM).strip()
+        or DEFAULT_RESEND_FROM
+    )
+    payload = {
+        "from": from_addr,
+        "to": [recipient_email],
+        "subject": subject,
+        "text": plain_body,
+        "html": html_body,
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "codebase-tutor-resend-urllib",
+            "Idempotency-Key": str(uuid.uuid4()),
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        current_app.logger.error(
+            "Resend API returned HTTP %s while sending OTP email: %s",
+            exc.code,
+            err_body,
+        )
+        return False
+    except Exception:
+        current_app.logger.exception("Failed to send OTP email via Resend API.")
+        return False
 
 
 def _send_otp_email(recipient_email: str, full_name: str, otp_code: str) -> bool:
-    """Send a 6-digit password reset verification code via SMTP. Returns True on success."""
+    """Send a 6-digit password reset verification code via Resend API or SMTP."""
+    subject = "Your CodeBase Tutor Password Reset Code"
+    plain_body = (
+        f"Hello {full_name},\n\n"
+        "We received a request to reset your CodeBase Tutor password.\n"
+        f"Your 6-digit verification code is: {otp_code}\n\n"
+        "Enter this code on the verification page within 10 minutes to set a new password.\n"
+        "If you did not request this, you can safely ignore this email.\n"
+    )
+    safe_name = html.escape(full_name)
+    safe_otp = html.escape(otp_code)
+    html_body = f"""
+        <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b1124;color:#f8fafc;border-radius:12px;">
+          <h2 style="margin:0 0 12px;color:#c4b5fd;">CodeBase Tutor Verification Code</h2>
+          <p style="color:#cbd5e1;line-height:1.5;">Hello {safe_name},</p>
+          <p style="color:#cbd5e1;line-height:1.5;">
+            Enter the 6-digit verification code below within <strong>10 minutes</strong> to reset your password:
+          </p>
+          <div style="margin:22px 0;padding:16px;text-align:center;background:#161f42;border:1px solid #7c3aed;border-radius:10px;">
+            <span style="font-family:'JetBrains Mono',Consolas,monospace;font-size:28px;font-weight:800;letter-spacing:6px;color:#38bdf8;">{safe_otp}</span>
+          </div>
+          <p style="color:#94a3b8;font-size:13px;">
+            Do not share this code with anyone. If you did not request a password reset, you can safely ignore this email.
+          </p>
+        </div>
+        """
+
+    resend_api_key = os.environ.get("RESEND_API_KEY", "").strip()
+    if resend_api_key:
+        return _send_otp_via_resend(
+            resend_api_key, recipient_email, subject, plain_body, html_body
+        )
+
     host = os.environ.get("SMTP_HOST", "").strip()
     if not host:
         return False
@@ -214,36 +302,11 @@ def _send_otp_email(recipient_email: str, full_name: str, otp_code: str) -> bool
     use_tls = os.environ.get("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes")
 
     msg = EmailMessage()
-    msg["Subject"] = "Your CodeBase Tutor Password Reset Code"
+    msg["Subject"] = subject
     msg["From"] = sender
     msg["To"] = recipient_email
-    msg.set_content(
-        f"Hello {full_name},\n\n"
-        "We received a request to reset your CodeBase Tutor password.\n"
-        f"Your 6-digit verification code is: {otp_code}\n\n"
-        "Enter this code on the verification page within 10 minutes to set a new password.\n"
-        "If you did not request this, you can safely ignore this email.\n"
-    )
-    safe_name = html.escape(full_name)
-    safe_otp = html.escape(otp_code)
-    msg.add_alternative(
-        f"""
-        <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;background:#0b1124;color:#f8fafc;border-radius:12px;">
-          <h2 style="margin:0 0 12px;color:#c4b5fd;">CodeBase Tutor Verification Code</h2>
-          <p style="color:#cbd5e1;line-height:1.5;">Hello {safe_name},</p>
-          <p style="color:#cbd5e1;line-height:1.5;">
-            Enter the 6-digit verification code below within <strong>10 minutes</strong> to reset your password:
-          </p>
-          <div style="margin:22px 0;padding:16px;text-align:center;background:#161f42;border:1px solid #7c3aed;border-radius:10px;">
-            <span style="font-family:'JetBrains Mono',Consolas,monospace;font-size:28px;font-weight:800;letter-spacing:6px;color:#38bdf8;">{safe_otp}</span>
-          </div>
-          <p style="color:#94a3b8;font-size:13px;">
-            Do not share this code with anyone. If you did not request a password reset, you can safely ignore this email.
-          </p>
-        </div>
-        """,
-        subtype="html",
-    )
+    msg.set_content(plain_body)
+    msg.add_alternative(html_body, subtype="html")
 
     try:
         if use_ssl:
@@ -281,8 +344,8 @@ def forgot_password():
             flash("Please enter a valid email address.", "danger")
         elif not smtp_configured:
             flash(
-                "Email delivery (SMTP) is not configured yet on the server. "
-                "Please add SMTP_HOST, SMTP_USER, and SMTP_PASSWORD or ask an administrator for a reset link.",
+                "Email delivery is not configured yet on the server. "
+                "Please add RESEND_API_KEY (or SMTP settings) on Render or ask an administrator for a reset link.",
                 "warning",
             )
         else:
@@ -310,7 +373,7 @@ def forgot_password():
 
             if send_failed:
                 flash(
-                    "Could not send verification email right now. Please check SMTP credentials or try again later.",
+                    "Could not send verification email right now. Please check email API/SMTP settings or try again later.",
                     "danger",
                 )
             else:

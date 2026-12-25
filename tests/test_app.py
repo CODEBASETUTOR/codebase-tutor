@@ -209,6 +209,36 @@ class CodeBaseTutorTestCase(unittest.TestCase):
             self.assertEqual(payload["subject"], "[CodeBase Support] Java Course Question")
             self.assertIn("Where should I start with Java OOP concepts?", payload["text"])
 
+    def test_forgot_password_resend_otp(self) -> None:
+        """Verify forgot-password OTP uses Resend HTTPS API with Idempotency-Key when RESEND_API_KEY is set."""
+        env = {"RESEND_API_KEY": "re_otp_test_key"}
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.__enter__.return_value = mock_resp
+
+        with patch.dict(os.environ, env, clear=False), patch(
+            "routes.auth.urllib.request.urlopen", return_value=mock_resp
+        ) as mock_urlopen, patch("routes.auth.smtplib.SMTP") as mock_smtp:
+            resp = self.client.post(
+                "/forgot-password",
+                data={"email": "student@codebasetutor.edu"},
+                follow_redirects=True,
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b"6-digit verification code has been sent", resp.data)
+            mock_smtp.assert_not_called()
+            mock_urlopen.assert_called_once()
+            sent_req = mock_urlopen.call_args[0][0]
+            self.assertEqual(sent_req.full_url, "https://api.resend.com/emails")
+            self.assertEqual(
+                sent_req.get_header("Authorization"), "Bearer re_otp_test_key"
+            )
+            self.assertTrue(sent_req.get_header("Idempotency-key"))
+            payload = json.loads(sent_req.data.decode("utf-8"))
+            self.assertEqual(payload["to"], ["student@codebasetutor.edu"])
+            self.assertIn("Password Reset Code", payload["subject"])
+            self.assertRegex(payload["text"], r"\b\d{6}\b")
+
     def test_contact_form_email_forwarding(self) -> None:
         """Verify contact form forwards submissions to 3mrakesh29@gmail.com when SMTP is configured."""
         smtp_env = {
@@ -537,7 +567,7 @@ class CodeBaseTutorTestCase(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertEqual(no_smtp_resp.status_code, 200)
-        self.assertIn(b"SMTP email delivery is not configured", no_smtp_resp.data)
+        self.assertIn(b"Email delivery is not configured", no_smtp_resp.data)
 
         # With SMTP configured, requesting a code emails a 6-digit OTP
         mock_smtp = MagicMock()
