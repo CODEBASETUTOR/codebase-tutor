@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import re
 import sqlite3
@@ -172,6 +173,41 @@ class CodeBaseTutorTestCase(unittest.TestCase):
         )
         self.assertEqual(ok_resp.status_code, 200)
         self.assertIn(b"Your message has been received and saved!", ok_resp.data)
+
+    def test_contact_form_resend_forwarding(self) -> None:
+        """Verify contact form prefers Resend HTTPS API when RESEND_API_KEY is set."""
+        env = {"RESEND_API_KEY": "re_test_key_123"}
+        mock_resp = MagicMock()
+        mock_resp.status = 200
+        mock_resp.__enter__.return_value = mock_resp
+
+        with patch.dict(os.environ, env, clear=False), patch(
+            "routes.main.urllib.request.urlopen", return_value=mock_resp
+        ) as mock_urlopen, patch("routes.main.smtplib.SMTP") as mock_smtp:
+            resp = self.client.post(
+                "/contact",
+                data={
+                    "name": "Ananya Iyer",
+                    "email": "ananya@example.com",
+                    "subject": "Java Course Question",
+                    "message": "Where should I start with Java OOP concepts?",
+                },
+                follow_redirects=True,
+            )
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b"Your message has been received and saved!", resp.data)
+            mock_smtp.assert_not_called()
+            mock_urlopen.assert_called_once()
+            sent_req = mock_urlopen.call_args[0][0]
+            self.assertEqual(sent_req.full_url, "https://api.resend.com/emails")
+            self.assertEqual(
+                sent_req.get_header("Authorization"), "Bearer re_test_key_123"
+            )
+            payload = json.loads(sent_req.data.decode("utf-8"))
+            self.assertEqual(payload["to"], ["3mrakesh29@gmail.com"])
+            self.assertEqual(payload["reply_to"], "ananya@example.com")
+            self.assertEqual(payload["subject"], "[CodeBase Support] Java Course Question")
+            self.assertIn("Where should I start with Java OOP concepts?", payload["text"])
 
     def test_contact_form_email_forwarding(self) -> None:
         """Verify contact form forwards submissions to 3mrakesh29@gmail.com when SMTP is configured."""

@@ -21,5 +21,9 @@ services:
         sync: false
       - key: SMTP_FROM
         sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        value: "CodeBase Support <onboarding@resend.dev>"
       - key: CONTACT_NOTIFICATION_EMAIL
         value: 3mrakesh29@gmail.com

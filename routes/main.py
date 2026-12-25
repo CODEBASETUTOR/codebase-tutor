@@ -11,6 +11,8 @@ import json
 import os
 import re
 import smtplib
+import urllib.error
+import urllib.request
 from datetime import datetime
 from email.message import EmailMessage
 
@@ -359,52 +361,17 @@ def about():
 
 
 DEFAULT_CONTACT_EMAIL = "3mrakesh29@gmail.com"
+DEFAULT_RESEND_FROM = "CodeBase Support <onboarding@resend.dev>"
 
 
-def _send_contact_email(
-    name: str,
-    sender_email: str,
-    subject: str,
+def _build_contact_bodies(
+    clean_name: str,
+    clean_email: str,
+    clean_subject: str,
     message: str,
     created_at: str,
-) -> bool:
-    """Forward a Contact Us form submission to the support inbox via SMTP."""
-    host = os.environ.get("SMTP_HOST", "").strip()
-    if not host:
-        current_app.logger.warning(
-            "Contact form message saved to SQLite, but SMTP_HOST is not configured so no email alert was sent."
-        )
-        return False
-
-    try:
-        port = int(os.environ.get("SMTP_PORT", "587"))
-    except ValueError:
-        port = 587
-
-    smtp_user = os.environ.get("SMTP_USER", "").strip()
-    smtp_password = os.environ.get("SMTP_PASSWORD", "")
-    from_addr = (
-        os.environ.get("SMTP_FROM", "").strip()
-        or smtp_user
-        or "noreply@codebasetutor.edu"
-    )
-    recipient = (
-        os.environ.get("CONTACT_NOTIFICATION_EMAIL", DEFAULT_CONTACT_EMAIL).strip()
-        or DEFAULT_CONTACT_EMAIL
-    )
-    use_ssl = os.environ.get("SMTP_USE_SSL", "").lower() in ("1", "true", "yes")
-    use_tls = os.environ.get("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes")
-
-    clean_name = name.replace("\r", " ").replace("\n", " ").strip()
-    clean_email = sender_email.replace("\r", "").replace("\n", "").strip()
-    clean_subject = subject.replace("\r", " ").replace("\n", " ").strip()
-
-    msg = EmailMessage()
-    msg["Subject"] = f"[CodeBase Support] {clean_subject}"
-    msg["From"] = from_addr
-    msg["To"] = recipient
-    msg["Reply-To"] = clean_email
-
+) -> tuple[str, str]:
+    """Build plain-text and HTML email bodies for a Contact Us submission."""
     plain_body = (
         "New support message from CodeBase Tutor Contact Us page:\n\n"
         f"Name: {clean_name}\n"
@@ -414,11 +381,8 @@ def _send_contact_email(
         "Message:\n"
         f"{message}\n"
     )
-    msg.set_content(plain_body)
-
     escaped_message = html.escape(message).replace("\n", "<br>")
-    msg.add_alternative(
-        f"""
+    html_body = f"""
         <html>
           <body style="font-family:Arial,Helvetica,sans-serif;color:#1f2937;line-height:1.6;">
             <div style="max-width:600px;margin:0 auto;padding:24px;border:1px solid #e5e7eb;border-radius:10px;">
@@ -436,9 +400,117 @@ def _send_contact_email(
             </div>
           </body>
         </html>
-        """,
-        subtype="html",
+        """
+    return plain_body, html_body
+
+
+def _send_via_resend(
+    api_key: str,
+    recipient: str,
+    clean_email: str,
+    email_subject: str,
+    plain_body: str,
+    html_body: str,
+) -> bool:
+    """Send a contact notification via the Resend HTTPS REST API (port 443)."""
+    from_addr = (
+        os.environ.get("RESEND_FROM", DEFAULT_RESEND_FROM).strip()
+        or DEFAULT_RESEND_FROM
     )
+    payload = {
+        "from": from_addr,
+        "to": [recipient],
+        "reply_to": clean_email,
+        "subject": email_subject,
+        "text": plain_body,
+        "html": html_body,
+    }
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "codebase-tutor-resend-urllib",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return 200 <= resp.status < 300
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")
+        current_app.logger.error(
+            "Resend API returned HTTP %s while forwarding contact message: %s",
+            exc.code,
+            err_body,
+        )
+        return False
+    except Exception:
+        current_app.logger.exception("Failed to forward contact form email via Resend API.")
+        return False
+
+
+def _send_contact_email(
+    name: str,
+    sender_email: str,
+    subject: str,
+    message: str,
+    created_at: str,
+) -> bool:
+    """Forward a Contact Us form submission via Resend HTTPS API (preferred) or SMTP."""
+    recipient = (
+        os.environ.get("CONTACT_NOTIFICATION_EMAIL", DEFAULT_CONTACT_EMAIL).strip()
+        or DEFAULT_CONTACT_EMAIL
+    )
+    clean_name = name.replace("\r", " ").replace("\n", " ").strip()
+    clean_email = sender_email.replace("\r", "").replace("\n", "").strip()
+    clean_subject = subject.replace("\r", " ").replace("\n", " ").strip()
+    email_subject = f"[CodeBase Support] {clean_subject}"
+    plain_body, html_body = _build_contact_bodies(
+        clean_name, clean_email, clean_subject, message, created_at
+    )
+
+    resend_api_key = os.environ.get("RESEND_API_KEY", "").strip()
+    if resend_api_key:
+        return _send_via_resend(
+            resend_api_key,
+            recipient,
+            clean_email,
+            email_subject,
+            plain_body,
+            html_body,
+        )
+
+    host = os.environ.get("SMTP_HOST", "").strip()
+    if not host:
+        current_app.logger.warning(
+            "Contact form message saved to SQLite, but neither RESEND_API_KEY nor SMTP_HOST is configured."
+        )
+        return False
+
+    try:
+        port = int(os.environ.get("SMTP_PORT", "587"))
+    except ValueError:
+        port = 587
+
+    smtp_user = os.environ.get("SMTP_USER", "").strip()
+    smtp_password = os.environ.get("SMTP_PASSWORD", "")
+    from_addr = (
+        os.environ.get("SMTP_FROM", "").strip()
+        or smtp_user
+        or "noreply@codebasetutor.edu"
+    )
+    use_ssl = os.environ.get("SMTP_USE_SSL", "").lower() in ("1", "true", "yes")
+    use_tls = os.environ.get("SMTP_USE_TLS", "true").lower() in ("1", "true", "yes")
+
+    msg = EmailMessage()
+    msg["Subject"] = email_subject
+    msg["From"] = from_addr
+    msg["To"] = recipient
+    msg["Reply-To"] = clean_email
+    msg.set_content(plain_body)
+    msg.add_alternative(html_body, subtype="html")
 
     try:
         if use_ssl:
