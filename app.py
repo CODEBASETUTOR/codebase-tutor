@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from datetime import date, datetime
 import click
 from flask import Flask, g, render_template, request, session
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import generate_password_hash
 
 from database import (
     close_db,
@@ -24,6 +26,50 @@ from routes.api import api_bp
 from routes.auth import auth_bp
 from routes.main import main_bp
 from seed_data import seed_database
+
+
+def ensure_admin_from_env() -> None:
+    """Create or promote/reset an admin account on startup using environment variables."""
+    admin_email = os.environ.get("ADMIN_EMAIL", "").strip().lower()
+    admin_password = os.environ.get("ADMIN_PASSWORD", "")
+    admin_name = os.environ.get("ADMIN_NAME", "Administrator").strip() or "Administrator"
+
+    if not admin_email or not admin_password:
+        return
+
+    conn = sqlite3.connect(get_db_path(), timeout=15.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        pw_hash = generate_password_hash(admin_password)
+        existing = conn.execute(
+            "SELECT id FROM users WHERE email = ?", (admin_email,)
+        ).fetchone()
+        if existing is not None:
+            conn.execute(
+                "UPDATE users SET role = 'admin', password_hash = ? WHERE id = ?",
+                (pw_hash, existing["id"]),
+            )
+        else:
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            conn.execute(
+                """
+                INSERT INTO users (
+                    full_name, email, password_hash, bio, preferred_language,
+                    streak_days, last_active_date, practice_runs, role, created_at
+                )
+                VALUES (?, ?, ?, '', 'Python', 1, ?, 0, 'admin', ?)
+                """,
+                (
+                    admin_name,
+                    admin_email,
+                    pw_hash,
+                    date.today().isoformat(),
+                    now_str,
+                ),
+            )
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def create_app() -> Flask:
@@ -41,6 +87,7 @@ def create_app() -> Flask:
 
     init_db()
     seed_database()
+    ensure_admin_from_env()
 
     app.teardown_appcontext(close_db)
 

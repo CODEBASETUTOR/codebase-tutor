@@ -16,7 +16,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
-from app import create_app
+from app import create_app, ensure_admin_from_env
 from database import init_db
 
 
@@ -765,6 +765,76 @@ class CodeBaseTutorTestCase(unittest.TestCase):
             follow_redirects=True,
         )
         self.assertIn(b"Aarav Sharma", new_login.data)
+
+    def test_ensure_admin_from_env_bootstrap_and_password_reset(self) -> None:
+        """Verify ADMIN_EMAIL / ADMIN_PASSWORD env bootstrap creates, resets, and promotes admins."""
+        # No admin exists by default when env vars are unset
+        conn = sqlite3.connect(self.db_path)
+        admin_cnt = conn.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'").fetchone()[0]
+        conn.close()
+        self.assertEqual(admin_cnt, 0)
+
+        # Setting ADMIN_EMAIL + ADMIN_PASSWORD creates admin and allows login to /admin/
+        with patch.dict(
+            os.environ,
+            {
+                "ADMIN_EMAIL": "renderadmin@example.com",
+                "ADMIN_PASSWORD": "RenderPass123",
+                "ADMIN_NAME": "Render Admin",
+            },
+        ):
+            ensure_admin_from_env()
+
+        login_ok = self.client.post(
+            "/login",
+            data={"email": "renderadmin@example.com", "password": "RenderPass123"},
+            follow_redirects=True,
+        )
+        self.assertEqual(login_ok.status_code, 200)
+        self.assertIn(b"Admin Dashboard", login_ok.data)
+        self.client.get("/logout")
+
+        # Updating ADMIN_PASSWORD resets the admin password on next startup
+        with patch.dict(
+            os.environ,
+            {
+                "ADMIN_EMAIL": "renderadmin@example.com",
+                "ADMIN_PASSWORD": "UpdatedPass999",
+            },
+        ):
+            ensure_admin_from_env()
+
+        old_pw = self.client.post(
+            "/login",
+            data={"email": "renderadmin@example.com", "password": "RenderPass123"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Invalid email or password", old_pw.data)
+
+        new_pw = self.client.post(
+            "/login",
+            data={"email": "renderadmin@example.com", "password": "UpdatedPass999"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Admin Dashboard", new_pw.data)
+        self.client.get("/logout")
+
+        # Existing student email passed as ADMIN_EMAIL is promoted to admin
+        with patch.dict(
+            os.environ,
+            {
+                "ADMIN_EMAIL": "student@codebasetutor.edu",
+                "ADMIN_PASSWORD": "PromotedPass123",
+            },
+        ):
+            ensure_admin_from_env()
+
+        promoted = self.client.post(
+            "/login",
+            data={"email": "student@codebasetutor.edu", "password": "PromotedPass123"},
+            follow_redirects=True,
+        )
+        self.assertIn(b"Admin Dashboard", promoted.data)
 
 
 if __name__ == "__main__":
